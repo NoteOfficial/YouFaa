@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YouFaa</string>
+    <string name="brand_name">TK OFFICIAL</string>
+    <string name="developer_name">Mr TK</string>
+    <string name="app_version_label">Version 1.6.8</string>
+    <string name="app_tagline">Open discovery client via Piped &amp; Invidious</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_shorts">Shorts</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_you">You</string>
+
+    <!-- Common Actions -->
+    <string name="action_search">Search</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_back">Back</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_close">Close</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_open_settings">Open Settings</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_support_email">Email Support</string>
+    <string name="action_support_telegram">Telegram Support</string>
+    <string name="action_share">Share</string>
+    <string name="action_save">Save</string>
+    <string name="action_create">Create</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_play_all">Play All</string>
+    <string name="action_load_more">Load More</string>
+
+    <!-- Search -->
+    <string name="search_hint">Search videos, channels, playlists or paste URL…</string>
+    <string name="search_empty_title">Search public video feeds</string>
+    <string name="search_empty_subtitle">Search across Piped and Invidious instances or paste a supported video/channel/playlist URL.</string>
+    <string name="search_no_results_title">No matching results</string>
+    <string name="search_no_results_subtitle">Try a different keyword, filter, or switch API provider in API Settings.</string>
+    <string name="search_history_title">Recent local searches</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_filter_channels">Channels</string>
+    <string name="search_filter_playlists">Playlists</string>
+
+    <!-- Home -->
+    <string name="home_title">YouFaa</string>
+    <string name="home_provider_badge">Piped / Invidious</string>
+    <string name="home_empty_title">No trending videos returned</string>
+    <string name="home_empty_subtitle">The active instance returned an empty list for this region or category. Pull to refresh or switch instances in API Settings.</string>
+    <string name="home_filter_all">Trending</string>
+    <string name="home_filter_music">Music</string>
+    <string name="home_filter_gaming">Gaming</string>
+    <string name="home_filter_tech">Tech</string>
+    <string name="home_filter_movies">Movies</string>
+    <string name="home_section_subscriptions">From your local subscriptions</string>
+    <string name="home_section_popular">Popular</string>
+    <string name="home_section_trending">Trending (%1$s)</string>
+
+    <!-- Shorts -->
+    <string name="shorts_title">Shorts</string>
+    <string name="shorts_disclaimer">Showing discoverable short-form videos from active instances &amp; local follows — not the full YouTube Shorts catalogue.</string>
+    <string name="shorts_empty_title">No discoverable Shorts available</string>
+    <string name="shorts_empty_subtitle">Subscribe locally to channels that post Shorts or switch to an Invidious instance with Shorts support.</string>
+
+    <!-- Explore -->
+    <string name="explore_title">Explore</string>
+    <string name="explore_subtitle">Live trending, popular, hashtags &amp; mixes from supported instances</string>
+    <string name="explore_empty_title">No items returned for this view</string>
+    <string name="explore_empty_subtitle">This endpoint may be unsupported on the active instance. Try switching providers or selecting another section.</string>
+    <string name="explore_region_label">Region</string>
+    <string name="explore_hashtags_label">Hashtags (Invidious)</string>
+
+    <!-- Library (Local-only clearly labeled) -->
+    <string name="library_title">Library</string>
+    <string name="library_local_notice">Stored locally on this device only · May be lost on uninstall or clearing app data</string>
+    <string name="library_history_title">Local Watch History</string>
+    <string name="library_watch_later_title">Local Watch Later</string>
+    <string name="library_playlists_title">My Local Playlists</string>
+    <string name="library_subscriptions_title">Local Subscriptions</string>
+    <string name="library_subscriptions_note">Saved on this device only — never sent to YouTube</string>
+    <string name="library_empty_title">Nothing saved locally yet</string>
+    <string name="library_empty_subtitle">Videos you watch, save to Watch Later, add to local playlists, or channels you follow appear here.</string>
+    <string name="library_new_playlist">New local playlist</string>
+    <string name="library_playlist_name_hint">Playlist name</string>
+    <string name="library_clear_history_confirm">Remove all local watch history and resume positions from this device?</string>
+
+    <!-- Player & Details -->
+    <string name="player_quality">Quality</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_captions">Captions</string>
+    <string name="player_captions_off">Off</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_pip">PiP</string>
+    <string name="player_watch_later">Watch Later</string>
+    <string name="player_saved">Saved</string>
+    <string name="player_save_playlist">Playlist</string>
+    <string name="player_comments">Comments</string>
+    <string name="player_related">Up Next &amp; Queue</string>
+    <string name="player_subscribe_local">Follow Locally</string>
+    <string name="player_subscribed_local">Following</string>
+    <string name="player_comments_unavailable">Comments are unavailable or disabled on this video or provider.</string>
+    <string name="player_comments_readonly">Public comments (read-only)</string>
+    <string name="player_live">LIVE</string>
+    <string name="player_auto_adaptive">Auto (Adaptive)</string>
+    <string name="player_audio_kbps">Audio (%1$d kbps)</string>
+    <string name="player_likes_count">%1$s likes</string>
+
+    <!-- Channel, Comments & Playlist -->
+    <string name="channel_tab_videos">Videos</string>
+    <string name="channel_tab_latest">Latest</string>
+    <string name="channel_tab_shorts">Shorts</string>
+    <string name="channel_tab_streams">Live</string>
+    <string name="channel_tab_playlists">Playlists</string>
+    <string name="channel_tab_community">Community</string>
+    <string name="channel_tab_unsupported">This tab is not supported by the active instance.</string>
+    <string name="playlist_public_badge">Public API Playlist</string>
+    <string name="playlist_local_badge">My Local Playlist</string>
+    <string name="playlist_videos_count">%1$d videos</string>
+    <string name="comments_replies_count">%1$d replies</string>
+
+    <!-- Explore Sections -->
+    <string name="explore_section_trending">Trending</string>
+    <string name="explore_section_popular">Popular</string>
+    <string name="explore_section_music">Music</string>
+    <string name="explore_section_gaming">Gaming</string>
+    <string name="explore_section_movies">Movies</string>
+
+    <!-- You / Profile & Quick Controls -->
+    <string name="you_title">You</string>
+    <string name="you_local_profile_title">Local Device Profile</string>
+    <string name="you_local_profile_subtitle">No YouTube or Google account sign-in required. Preferences and library stay on this device.</string>
+    <string name="you_appearance_card_title">Theme &amp; Appearance</string>
+    <string name="you_api_card_title">API Providers &amp; Diagnostics</string>
+    <string name="you_api_card_subtitle">Piped &amp; Invidious instances, failover, region &amp; cache</string>
+    <string name="you_about_title">About YouFaa</string>
+    <string name="you_about_subtitle">Developed by Mr TK · TK OFFICIAL · Independent Piped &amp; Invidious client</string>
+
+    <!-- Settings & API Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="api_settings_title">API &amp; Playback Settings</string>
+    <string name="settings_section_theme">Theme Palette</string>
+    <string name="settings_section_mode">Brightness Mode</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_section_motion">Motion &amp; Feedback</string>
+    <string name="settings_section_about">About &amp; Support</string>
+
+    <string name="api_preferred_provider">Preferred Provider</string>
+    <string name="api_auto_failover">Automatic Failover</string>
+    <string name="api_auto_failover_desc">Switch to another healthy Piped or Invidious instance on network/server failure</string>
+    <string name="api_autoplay_next">Autoplay Next in Queue</string>
+    <string name="api_autoplay_next_desc">Automatically play the next queued video when playback ends</string>
+    <string name="api_data_saver">Data Saver</string>
+    <string name="api_data_saver_desc">Prefer lower-resolution thumbnails and up to 480p initial streams</string>
+    <string name="api_region_title">Trending Region</string>
+    <string name="api_active_diagnostics">Active Instance &amp; Diagnostics</string>
+    <string name="api_refresh_instances">Refresh &amp; Probe Instances</string>
+    <string name="api_clear_cache">Clear API Cache (%1$d cached)</string>
+    <string name="api_cache_cleared">API cache cleared</string>
+    <string name="api_no_active_instance">No active instance selected yet</string>
+    <string name="api_last_checked">Last checked: %1$s</string>
+    <string name="api_discovery_note">Discovery note: %1$s</string>
+    <string name="api_auto_instance">Automatic (Healthy Best)</string>
+    <string name="api_docs_piped">Piped Docs</string>
+    <string name="api_docs_invidious">Invidious Docs</string>
+
+    <string name="health_status_healthy">Healthy</string>
+    <string name="health_status_degraded">Degraded</string>
+    <string name="health_status_rate_limited">Rate Limited</string>
+    <string name="health_status_unreachable">Unreachable</string>
+    <string name="health_status_unknown">Unchecked</string>
+
+    <string name="theme_obsidian_red">Obsidian Red</string>
+    <string name="theme_lavender_dream">Lavender Dream</string>
+    <string name="theme_mint_aura">Mint Aura</string>
+    <string name="theme_ocean_breeze">Ocean Breeze</string>
+    <string name="theme_sunset_coral">Sunset Coral</string>
+    <string name="theme_champagne_gold">Champagne Gold</string>
+
+    <string name="mode_system">Follow System</string>
+    <string name="mode_light">Light</string>
+    <string name="mode_dark">Dark</string>
+
+    <string name="language_system">System Default</string>
+    <string name="language_english">English</string>
+    <string name="language_bengali">বাংলা (Bengali)</string>
+
+    <string name="settings_reduce_motion_title">Reduce motion</string>
+    <string name="settings_reduce_motion_desc">Minimize transitions, spring bounces, and shimmer animations</string>
+    <string name="settings_haptics_title">Tactile haptics</string>
+    <string name="settings_haptics_desc">Subtle feedback on Soft UI button presses when supported</string>
+
+    <string name="settings_disclaimer">YouFaa is an independent client for publicly available video feeds via Piped and Invidious APIs. It is not affiliated with YouTube and does not host video content.</string>
+
+    <!-- App-wide State Messages -->
+    <string name="state_loading">Loading content…</string>
+    <string name="state_empty_title">Nothing here yet</string>
+    <string name="state_empty_message">No items matched this view.</string>
+    <string name="state_no_network_title">No internet connection</string>
+    <string name="state_no_network_message">Check your Wi-Fi or mobile connection and try again.</string>
+    <string name="state_timeout_title">Request timed out</string>
+    <string name="state_timeout_message">The API instance took too long to respond. Please retry or switch instances.</string>
+    <string name="state_provider_unavailable_title">Instance unavailable</string>
+    <string name="state_provider_unavailable_message">The selected Piped or Invidious server is temporarily unreachable.</string>
+    <string name="state_rate_limited_title">Too many requests</string>
+    <string name="state_rate_limited_message">The instance is rate-limiting requests right now. Wait a moment before retrying.</string>
+    <string name="state_invalid_response_title">Unexpected response</string>
+    <string name="state_invalid_response_message">The instance returned unreadable data. Try another instance or retry.</string>
+    <string name="state_content_unavailable_title">Content unavailable</string>
+    <string name="state_content_unavailable_message">This video, stream, or endpoint is unavailable, restricted, or unsupported by the provider.</string>
+    <string name="state_offline_local_title">Offline local mode</string>
+    <string name="state_offline_local_message">Showing locally stored items on your device.</string>
+    <string name="action_open_library">Open Local Library</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_brand_logo">YouFaa emblem</string>
+    <string name="cd_search_icon">Search</string>
+    <string name="cd_clear_search">Clear search text</string>
+    <string name="cd_settings_icon">Open settings</string>
+    <string name="cd_back_icon">Navigate back</string>
+    <string name="cd_channel_avatar">Channel avatar for %1$s</string>
+    <string name="cd_video_thumbnail">Thumbnail for %1$s</string>
+    <string name="cd_theme_swatch">%1$s theme preview</string>
+    <string name="cd_play_control">Play</string>
+    <string name="cd_pause_control">Pause</string>
+    <string name="cd_previous_video">Previous video</string>
+    <string name="cd_next_video">Next video</string>
+    <string name="cd_replay_10s">Rewind 10 seconds</string>
+    <string name="cd_forward_10s">Fast forward 10 seconds</string>
+    <string name="cd_fullscreen_enter">Enter fullscreen</string>
+    <string name="cd_fullscreen_exit">Exit fullscreen</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_move_up">Move item up</string>
+    <string name="cd_move_down">Move item down</string>
+    <string name="cd_verified_badge">Verified</string>
+    <string name="cd_pinned_comment">Pinned comment</string>
+    <string name="cd_creator_hearted">Creator hearted</string>
+
+    <!-- Background Audio & Audio-Only Playback -->
+    <string name="api_background_audio">Background Audio</string>
+    <string name="api_background_audio_desc">Keep playback active in background and notification controls when leaving the app</string>
+    <string name="api_audio_only_mode">Audio-Only Mode</string>
+    <string name="api_audio_only_mode_desc">Play audio track without rendering video to save bandwidth and battery</string>
+    <string name="player_audio_only">Audio Only</string>
+    <string name="player_video_mode">Video Mode</string>
+    <string name="player_audio_only_badge">Audio-Only Active</string>
+    <string name="player_audio_only_desc">Video rendering is disabled to focus on audio playback.</string>
+    <string name="notification_permission_denied_note">Notification permission denied; system playback controls may stay hidden in Android 13+.</string>
+
+    <!-- Loading Animation Accessibility -->
+    <string name="cd_loading_morphing">Loading feed content</string>
+    <string name="cd_loading_ripple">Checking server health</string>
+    <string name="cd_loading_starburst">Loading more items</string>
+    <string name="cd_loading_liquid_wave">Download progress indicator</string>
+
+    <!-- Rights-Aware Video Downloads -->
+    <string name="library_downloads_title">Downloads</string>
+    <string name="player_download">Download</string>
+    <string name="download_sheet_title">Download Media</string>
+    <string name="download_rights_notice">Only download publicly available streams where you have rights or permission to save a copy for personal offline viewing. YouFaa does not bypass DRM, paywalls, or platform restrictions.</string>
+    <string name="download_confirm_start">Confirm &amp; Download</string>
+    <string name="download_unavailable_title">Download unavailable for this source</string>
+    <string name="download_reason_live">Live streams cannot be downloaded.</string>
+    <string name="download_reason_no_direct_stream">This provider did not return a direct HTTPS progressive or audio file stream.</string>
+    <string name="download_reason_hls_dash_only">This source only offers adaptive HLS or DASH segments, which cannot be saved as a single direct file.</string>
+    <string name="download_reason_invalid_url">The stream URL provided by the instance failed HTTPS validation.</string>
+    <string name="download_started">Download started: %1$s</string>
+    <string name="download_status_queued">Queued</string>
+    <string name="download_status_downloading">Downloading</string>
+    <string name="download_status_paused">Paused</string>
+    <string name="download_status_completed">Saved</string>
+    <string name="download_status_failed">Failed</string>
+    <string name="download_status_cancelled">Cancelled</string>
+    <string name="download_action_pause">Pause</string>
+    <string name="download_action_resume">Resume</string>
+    <string name="download_action_cancel">Cancel</string>
+    <string name="download_action_retry">Retry</string>
+    <string name="download_action_export">Save Copy</string>
+    <string name="download_action_play_local">Play Saved File</string>
+    <string name="download_export_success">Copy saved to chosen location</string>
+    <string name="download_export_failed">Could not export saved file</string>
+    <string name="download_deleted">Download removed</string>
+    <string name="download_empty_title">No downloaded media</string>
+    <string name="download_empty_subtitle">Eligible direct streams you choose to save from the player appear here with real transfer progress.</string>
+    <string name="download_progress_unknown">Downloading · size unknown</string>
+    <string name="download_progress_bytes">%1$s / %2$s</string>
+    <string name="download_size_approx">%1$s saved</string>
+    <string name="download_in_progress_short">Downloading (%1$s)</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Only explicit local-only user preferences and Room library are backed up; caches and sharedpref are omitted automatically -->
+    <include domain="database" path="youfaa_local_library.db" />
+    <include domain="file" path="datastore/" />
+</full-backup-content>

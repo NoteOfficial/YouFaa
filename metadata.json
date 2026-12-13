@@ -1,0 +1,6 @@
+{
+  "name": "YouFaa",
+  "description": "Soft UI API-powered video discovery and playback client for Piped and Invidious by TK OFFICIAL",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
