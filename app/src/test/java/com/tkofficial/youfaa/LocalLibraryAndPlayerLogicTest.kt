@@ -15,7 +15,11 @@ import com.tkofficial.youfaa.core.database.WatchLaterEntity
 import com.tkofficial.youfaa.core.database.WatchProgressDao
 import com.tkofficial.youfaa.core.database.WatchProgressEntity
 import com.tkofficial.youfaa.core.model.Channel
+import com.tkofficial.youfaa.core.model.PreferredVideoQuality
+import com.tkofficial.youfaa.core.model.StreamVariant
+import com.tkofficial.youfaa.core.model.UserPreferences
 import com.tkofficial.youfaa.core.model.Video
+import com.tkofficial.youfaa.player.YouFaaPlayerController
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -66,6 +70,44 @@ class LocalLibraryAndPlayerLogicTest {
 
         repo.clearWatchHistory()
         assertTrue(repo.watchHistory.first().isEmpty())
+    }
+
+    @Test
+    fun `selectInitialQuality honors PreferredVideoQuality and caps at 480p when DataSaver enabled`() {
+        val sampleVideo = Video(
+            id = "qualTest1",
+            title = "Quality Selection Test",
+            videoStreams = listOf(
+                StreamVariant("https://cdn.example.com/360.mp4", "360p", 360, videoOnly = false),
+                StreamVariant("https://cdn.example.com/480.mp4", "480p", 480, videoOnly = false),
+                StreamVariant("https://cdn.example.com/720.mp4", "720p", 720, videoOnly = false),
+                StreamVariant("https://cdn.example.com/1080.mp4", "1080p", 1080, videoOnly = true),
+            ),
+        )
+
+        val autoPick = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo,
+            UserPreferences(preferredQuality = PreferredVideoQuality.AUTO, dataSaver = false),
+        )
+        assertEquals(720, autoPick?.height)
+
+        val pick1080 = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo,
+            UserPreferences(preferredQuality = PreferredVideoQuality.P1080, dataSaver = false),
+        )
+        assertEquals(1080, pick1080?.height)
+
+        val pick360 = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo,
+            UserPreferences(preferredQuality = PreferredVideoQuality.P360, dataSaver = false),
+        )
+        assertEquals(360, pick360?.height)
+
+        val dataSaverOverride = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo,
+            UserPreferences(preferredQuality = PreferredVideoQuality.P1080, dataSaver = true),
+        )
+        assertEquals(480, dataSaverOverride?.height)
     }
 
     private fun createFakeLocalLibraryRepo(): LocalLibraryRepository {

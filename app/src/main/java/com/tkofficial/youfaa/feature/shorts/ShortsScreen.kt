@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,12 +53,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.launch
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -213,6 +217,73 @@ fun ShortsScreen(
                     val currentShort = shorts.getOrNull(pagerState.currentPage)
                     var resolvedShort by remember(currentShort?.id) { mutableStateOf<Video?>(null) }
                     var streamFailed by remember(currentShort?.id) { mutableStateOf(false) }
+                    val triedShortUrls = remember(currentShort?.id) { mutableSetOf<String>() }
+                    var triedDirectFallback by remember(currentShort?.id) { mutableStateOf(false) }
+                    val coroutineScope = rememberCoroutineScope()
+
+                    fun prepareShortDetail(detailed: Video): Boolean {
+                        val httpFactory = YouFaaExoPlayerStore.getHttpDataSourceFactory()
+                        val muxed = detailed.videoStreams.firstOrNull {
+                            !it.videoOnly && !it.isHls && !it.isDash && triedShortUrls.add(it.url)
+                        }
+                        val hls = detailed.hlsUrl
+                        val videoOnly = detailed.videoStreams.firstOrNull {
+                            it.videoOnly && triedShortUrls.add(it.url)
+                        }
+                        val audio = detailed.audioStreams.firstOrNull()
+
+                        when {
+                            muxed != null -> {
+                                shortsPlayer.setMediaItem(MediaItem.fromUri(muxed.url))
+                            }
+                            !hls.isNullOrBlank() && triedShortUrls.add("hls:$hls") -> {
+                                shortsPlayer.setMediaItem(
+                                    MediaItem.Builder()
+                                        .setUri(hls)
+                                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                                        .build(),
+                                )
+                            }
+                            videoOnly != null && audio != null -> {
+                                val vs = DefaultMediaSourceFactory(httpFactory)
+                                    .createMediaSource(MediaItem.fromUri(videoOnly.url))
+                                val aus = ProgressiveMediaSource.Factory(httpFactory)
+                                    .createMediaSource(MediaItem.fromUri(audio.url))
+                                shortsPlayer.setMediaSource(MergingMediaSource(vs, aus))
+                            }
+                            else -> return false
+                        }
+                        shortsPlayer.prepare()
+                        shortsPlayer.playWhenReady = shouldPlay
+                        return true
+                    }
+
+                    DisposableEffect(shortsPlayer, currentShort?.id) {
+                        val errListener = object : Player.Listener {
+                            override fun onPlayerError(error: PlaybackException) {
+                                val detail = resolvedShort ?: return
+                                if (prepareShortDetail(detail)) return
+                                if (!triedDirectFallback) {
+                                    triedDirectFallback = true
+                                    coroutineScope.launch {
+                                        val fallback = videoRepository.getDirectFallbackVideo(prefs, detail.id)
+                                        if (fallback is ApiResult.Success) {
+                                            resolvedShort = fallback.data
+                                            if (!prepareShortDetail(fallback.data)) {
+                                                streamFailed = true
+                                            }
+                                        } else {
+                                            streamFailed = true
+                                        }
+                                    }
+                                } else {
+                                    streamFailed = true
+                                }
+                            }
+                        }
+                        shortsPlayer.addListener(errListener)
+                        onDispose { shortsPlayer.removeListener(errListener) }
+                    }
 
                     LaunchedEffect(currentShort?.id, shouldPlay) {
                         val item = currentShort ?: return@LaunchedEffect
@@ -220,6 +291,8 @@ fun ShortsScreen(
                         shortsPlayer.clearMediaItems()
                         streamFailed = false
                         resolvedShort = null
+                        triedShortUrls.clear()
+                        triedDirectFallback = false
 
                         if (!shouldPlay) return@LaunchedEffect
 
@@ -231,32 +304,9 @@ fun ShortsScreen(
                             is ApiResult.Success -> {
                                 val detailed = detail.data
                                 resolvedShort = detailed
-                                val httpFactory = YouFaaExoPlayerStore.getHttpDataSourceFactory()
-                                val muxed = detailed.videoStreams.firstOrNull { !it.videoOnly }
-                                val videoOnly = detailed.videoStreams.firstOrNull { it.videoOnly }
-                                val audio = detailed.audioStreams.firstOrNull()
-
-                                when {
-                                    muxed != null -> {
-                                        shortsPlayer.setMediaItem(MediaItem.fromUri(muxed.url))
-                                    }
-                                    videoOnly != null && audio != null -> {
-                                        val vs = DefaultMediaSourceFactory(httpFactory)
-                                            .createMediaSource(MediaItem.fromUri(videoOnly.url))
-                                        val aus = ProgressiveMediaSource.Factory(httpFactory)
-                                            .createMediaSource(MediaItem.fromUri(audio.url))
-                                        shortsPlayer.setMediaSource(MergingMediaSource(vs, aus))
-                                    }
-                                    !detailed.hlsUrl.isNullOrBlank() -> {
-                                        shortsPlayer.setMediaItem(MediaItem.fromUri(detailed.hlsUrl))
-                                    }
-                                    else -> {
-                                        streamFailed = true
-                                        return@LaunchedEffect
-                                    }
+                                if (!prepareShortDetail(detailed)) {
+                                    streamFailed = true
                                 }
-                                shortsPlayer.prepare()
-                                shortsPlayer.playWhenReady = shouldPlay
                             }
                         }
                     }

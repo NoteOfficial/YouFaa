@@ -46,6 +46,9 @@ class ApiInstanceRepository(
         }
 
         val currentByUrl = _instances.value.associateBy { it.baseUrl }.toMutableMap()
+        curatedBackupInstances().forEach { backup ->
+            currentByUrl.putIfAbsent(backup.baseUrl, backup)
+        }
         val errors = mutableListOf<String>()
 
         when (val pipedRes = discoveryRepository.fetchPipedInstances()) {
@@ -83,6 +86,29 @@ class ApiInstanceRepository(
         }
         return errors.isEmpty()
     }
+
+    private fun curatedBackupInstances(): List<ProviderInstance> = listOf(
+        ProviderInstance(
+            name = "Kavin Rocks (Piped)",
+            baseUrl = "https://pipedapi.kavin.rocks",
+            provider = ApiProviderType.PIPED,
+        ),
+        ProviderInstance(
+            name = "ChocolateMoo53 (Piped)",
+            baseUrl = "https://yt.chocolatemoo53.com",
+            provider = ApiProviderType.PIPED,
+        ),
+        ProviderInstance(
+            name = "Nadeko (Invidious)",
+            baseUrl = "https://inv.nadeko.net",
+            provider = ApiProviderType.INVIDIOUS,
+        ),
+        ProviderInstance(
+            name = "Tiekoetter (Invidious)",
+            baseUrl = "https://invidious.tiekoetter.com",
+            provider = ApiProviderType.INVIDIOUS,
+        ),
+    )
 
     suspend fun probeCandidates(
         preferredProvider: ApiProviderType = ApiProviderType.PIPED,

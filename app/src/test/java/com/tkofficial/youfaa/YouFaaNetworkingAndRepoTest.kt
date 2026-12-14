@@ -15,6 +15,7 @@ import com.tkofficial.youfaa.core.network.ProviderRouter
 import com.tkofficial.youfaa.core.network.RateLimitHandler
 import com.tkofficial.youfaa.core.network.RequestCache
 import com.tkofficial.youfaa.core.network.UnifiedVideoRepository
+import com.tkofficial.youfaa.core.network.UrlValidator
 import com.tkofficial.youfaa.core.network.YouFaaHttpClient
 import com.tkofficial.youfaa.core.network.service.InvidiousApiService
 import com.tkofficial.youfaa.core.network.service.PipedApiService
@@ -300,5 +301,128 @@ class YouFaaNetworkingAndRepoTest {
         delay(50L)
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun `invidious channel latest and hashtag decode wrapped json objects cleanly`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val body = when {
+                req.url.encodedPath.contains("/latest") -> """
+                    {
+                      "videos": [
+                        {"videoId": "latestVid1", "title": "Latest Upload", "author": "Chan", "authorId": "UC1", "lengthSeconds": 180}
+                      ],
+                      "continuation": "nextTok"
+                    }
+                """.trimIndent()
+                req.url.encodedPath.contains("/hashtag/") -> """
+                    {
+                      "results": [
+                        {"videoId": "hashVid1", "title": "Music Tag Video", "author": "Band", "authorId": "UC2", "lengthSeconds": 210}
+                      ]
+                    }
+                """.trimIndent()
+                else -> "[]"
+            }
+            Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        val http = YouFaaHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
+        val service = InvidiousApiService(http)
+
+        val latest = service.getChannelLatest("https://invidious.f5.si", "UC1")
+        assertTrue(latest is ApiResult.Success)
+        val latestVideos = (latest as ApiResult.Success).data
+        assertEquals(1, latestVideos.size)
+        assertEquals("latestVid1", latestVideos.first().videoId)
+
+        val hashtag = service.getHashtag("https://invidious.f5.si", "music")
+        assertTrue(hashtag is ApiResult.Success)
+        val hashVideos = (hashtag as ApiResult.Success).data
+        assertEquals(1, hashVideos.size)
+        assertEquals("hashVid1", hashVideos.first().videoId)
+    }
+
+    @Test
+    fun `piped channel playlists tab maps playlist items instead of dropping them`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val body = """
+                {
+                  "content": [
+                    {
+                      "url": "/playlist?list=PL_TEST_123",
+                      "type": "playlist",
+                      "name": "Channel Mixes",
+                      "uploaderName": "Creator",
+                      "videos": 12
+                    }
+                  ],
+                  "nextpage": false
+                }
+            """.trimIndent()
+            Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        val http = YouFaaHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
+        val piped = PipedApiService(http)
+        val invidious = InvidiousApiService(http)
+        val monitor = object : NetworkStatusMonitor { override fun isOnline(): Boolean = true }
+        val instanceRepo = ApiInstanceRepository(InstanceDiscoveryRepository(http), InstanceHealthChecker(piped, invidious), monitor)
+        val router = ProviderRouter(instanceRepo, RateLimitHandler(), monitor)
+        val repo = UnifiedVideoRepository(piped, invidious, router, RequestCache())
+
+        val channel = com.tkofficial.youfaa.core.model.Channel(
+            id = "UC_CH1",
+            name = "Creator",
+            provider = ApiProviderType.PIPED,
+            pipedTabTokens = mapOf(com.tkofficial.youfaa.core.model.ChannelTabType.PLAYLISTS to "tabTokenPl"),
+        )
+        val result = repo.getChannelPlaylistsTab(
+            prefs = UserPreferences(
+                preferredProvider = ApiProviderType.PIPED,
+                manualInstanceUrl = "https://api.piped.private.coffee",
+                autoFailover = false,
+            ),
+            channel = channel,
+            pinnedInstanceUrl = null,
+        )
+        assertTrue(result is ApiResult.Success)
+        val playlists = (result as ApiResult.Success).data
+        assertEquals(1, playlists.size)
+        assertEquals("PL_TEST_123", playlists.first().id)
+        assertEquals("Channel Mixes", playlists.first().title)
+        assertEquals(12, playlists.first().videoCount)
+    }
+
+    @Test
+    fun `http client attaches optional custom auth headers only to matching host`() = runBlocking {
+        val seenHeaders = mutableMapOf<String, String?>()
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            seenHeaders[req.url.host] = req.header("Authorization")
+            Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("{}".toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        val baseOk = OkHttpClient.Builder().addInterceptor(interceptor).build()
+        val client = YouFaaHttpClient(
+            okHttpClient = baseOk,
+            customAuthHeadersProvider = { url ->
+                if (url.host == "private.piped.test") mapOf("Authorization" to "Bearer secret-tok") else emptyMap()
+            },
+        )
+
+        client.getString(UrlValidator.buildEndpointUrl("https://private.piped.test", listOf("trending"))!!)
+        client.getString(UrlValidator.buildEndpointUrl("https://public.piped.test", listOf("trending"))!!)
+
+        assertEquals("Bearer secret-tok", seenHeaders["private.piped.test"])
+        assertNull(seenHeaders["public.piped.test"])
     }
 }

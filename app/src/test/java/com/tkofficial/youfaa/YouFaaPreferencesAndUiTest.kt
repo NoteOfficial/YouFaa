@@ -37,8 +37,9 @@ class YouFaaPreferencesAndUiTest {
     fun `datastore repository persists theme mode language and motion settings`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val tempFile = File(context.cacheDir, "test_prefs_${System.nanoTime()}.preferences_pb")
+        val syncPrefs = context.getSharedPreferences("test_sync_${System.nanoTime()}", Context.MODE_PRIVATE)
         val dataStore = PreferenceDataStoreFactory.create(scope = backgroundScope) { tempFile }
-        val repo = DataStoreUserPreferencesRepository(dataStore)
+        val repo = DataStoreUserPreferencesRepository(dataStore, syncPrefs)
 
         repo.setThemeId(AppThemeId.MINT_AURA)
         repo.setThemeMode(ThemeMode.LIGHT)
@@ -52,11 +53,18 @@ class YouFaaPreferencesAndUiTest {
         assertEquals(AppLanguage.BENGALI, saved.language)
         assertTrue(saved.reduceMotion)
         assertEquals(false, saved.hapticsEnabled)
+
+        val immediateSnapshot = repo.currentSnapshot()
+        assertEquals(AppThemeId.MINT_AURA, immediateSnapshot.themeId)
+        assertEquals(ThemeMode.LIGHT, immediateSnapshot.themeMode)
+        assertEquals(AppLanguage.BENGALI, immediateSnapshot.language)
+        assertTrue(immediateSnapshot.reduceMotion)
+
         tempFile.delete()
     }
 
     @Test
-    fun `five tab navigation and settings controls work end to end`() {
+    fun `five tab navigation, redesigned profile, and settings controls work end to end`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_item_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_item_shorts").assertIsDisplayed().performClick()
@@ -73,6 +81,9 @@ class YouFaaPreferencesAndUiTest {
 
         composeRule.onNodeWithTag("nav_item_you").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("you_profile_stylized_name").assertIsDisplayed()
+        composeRule.onNodeWithTag("you_telegram_support_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("you_email_support_button").assertIsDisplayed()
         composeRule.onNodeWithTag("you_settings_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 

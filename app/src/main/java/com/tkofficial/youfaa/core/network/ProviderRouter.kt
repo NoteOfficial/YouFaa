@@ -42,7 +42,7 @@ class ProviderRouter(
         val pool = if (activeList.isNotEmpty()) activeList else candidates.take(1)
 
         var lastError: AppError = AppError.ProviderUnavailable()
-        val maxAttempts = if (autoFailover) pool.size.coerceAtMost(4) else 1
+        val maxAttempts = if (autoFailover) pool.size.coerceAtMost(6) else 1
 
         for (index in 0 until maxAttempts) {
             val instance = pool[index]
@@ -103,6 +103,17 @@ class ProviderRouter(
                         is AppError.UnsupportedEndpoint -> {
                             // Try another candidate only if failover is enabled and we didn't pin a single provider/instance.
                             if (!autoFailover || pinnedInstanceUrl != null) {
+                                return result
+                            }
+                        }
+                        is AppError.AuthRequired -> {
+                            instanceRepository.updateInstanceHealth(
+                                baseUrl = instance.baseUrl,
+                                status = InstanceHealthStatus.UNREACHABLE,
+                                latencyMs = latencyMs,
+                                errorMessage = err.safeMessage,
+                            )
+                            if (!autoFailover || pinnedInstanceUrl != null || !manualInstanceUrl.isNullOrBlank()) {
                                 return result
                             }
                         }

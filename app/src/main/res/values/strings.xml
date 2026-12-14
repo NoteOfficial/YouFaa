@@ -4,7 +4,7 @@
     <string name="brand_name">TK OFFICIAL</string>
     <string name="developer_name">Mr TK</string>
     <string name="app_version_label">Version 1.6.8</string>
-    <string name="app_tagline">Open discovery client via Piped &amp; Invidious</string>
+    <string name="app_tagline">Fast, independent media discovery &amp; playback</string>
 
     <!-- Bottom Navigation -->
     <string name="nav_home">Home</string>
@@ -38,9 +38,9 @@
     <!-- Search -->
     <string name="search_hint">Search videos, channels, playlists or paste URL…</string>
     <string name="search_empty_title">Search public video feeds</string>
-    <string name="search_empty_subtitle">Search across Piped and Invidious instances or paste a supported video/channel/playlist URL.</string>
+    <string name="search_empty_subtitle">Search public video feeds or paste a supported video, channel, or playlist URL.</string>
     <string name="search_no_results_title">No matching results</string>
-    <string name="search_no_results_subtitle">Try a different keyword, filter, or switch API provider in API Settings.</string>
+    <string name="search_no_results_subtitle">Try a different keyword, filter, or adjust your region in Settings.</string>
     <string name="search_history_title">Recent local searches</string>
     <string name="search_filter_all">All</string>
     <string name="search_filter_videos">Videos</string>
@@ -49,9 +49,9 @@
 
     <!-- Home -->
     <string name="home_title">YouFaa</string>
-    <string name="home_provider_badge">Piped / Invidious</string>
+    <string name="home_provider_badge">TK OFFICIAL</string>
     <string name="home_empty_title">No trending videos returned</string>
-    <string name="home_empty_subtitle">The active instance returned an empty list for this region or category. Pull to refresh or switch instances in API Settings.</string>
+    <string name="home_empty_subtitle">No videos matched this region or category right now. Pull to refresh or try another topic.</string>
     <string name="home_filter_all">Trending</string>
     <string name="home_filter_music">Music</string>
     <string name="home_filter_gaming">Gaming</string>
@@ -63,17 +63,17 @@
 
     <!-- Shorts -->
     <string name="shorts_title">Shorts</string>
-    <string name="shorts_disclaimer">Showing discoverable short-form videos from active instances &amp; local follows — not the full YouTube Shorts catalogue.</string>
+    <string name="shorts_disclaimer">Discoverable short-form videos from live feeds &amp; local follows.</string>
     <string name="shorts_empty_title">No discoverable Shorts available</string>
-    <string name="shorts_empty_subtitle">Subscribe locally to channels that post Shorts or switch to an Invidious instance with Shorts support.</string>
+    <string name="shorts_empty_subtitle">Follow channels locally or pull to refresh for more short-form videos.</string>
 
     <!-- Explore -->
     <string name="explore_title">Explore</string>
-    <string name="explore_subtitle">Live trending, popular, hashtags &amp; mixes from supported instances</string>
+    <string name="explore_subtitle">Trending, popular, music, gaming &amp; movies across regions</string>
     <string name="explore_empty_title">No items returned for this view</string>
-    <string name="explore_empty_subtitle">This endpoint may be unsupported on the active instance. Try switching providers or selecting another section.</string>
+    <string name="explore_empty_subtitle">No items available right now for this view. Try another section or refresh.</string>
     <string name="explore_region_label">Region</string>
-    <string name="explore_hashtags_label">Hashtags (Invidious)</string>
+    <string name="explore_hashtags_label">Hashtags</string>
 
     <!-- Library (Local-only clearly labeled) -->
     <string name="library_title">Library</string>
@@ -103,7 +103,7 @@
     <string name="player_related">Up Next &amp; Queue</string>
     <string name="player_subscribe_local">Follow Locally</string>
     <string name="player_subscribed_local">Following</string>
-    <string name="player_comments_unavailable">Comments are unavailable or disabled on this video or provider.</string>
+    <string name="player_comments_unavailable">Comments are unavailable or disabled on this video.</string>
     <string name="player_comments_readonly">Public comments (read-only)</string>
     <string name="player_live">LIVE</string>
     <string name="player_auto_adaptive">Auto (Adaptive)</string>
@@ -117,8 +117,8 @@
     <string name="channel_tab_streams">Live</string>
     <string name="channel_tab_playlists">Playlists</string>
     <string name="channel_tab_community">Community</string>
-    <string name="channel_tab_unsupported">This tab is not supported by the active instance.</string>
-    <string name="playlist_public_badge">Public API Playlist</string>
+    <string name="channel_tab_unsupported">This tab is not currently available for this channel.</string>
+    <string name="playlist_public_badge">Public Playlist</string>
     <string name="playlist_local_badge">My Local Playlist</string>
     <string name="playlist_videos_count">%1$d videos</string>
     <string name="comments_replies_count">%1$d replies</string>
@@ -135,10 +135,20 @@
     <string name="you_local_profile_title">Local Device Profile</string>
     <string name="you_local_profile_subtitle">No YouTube or Google account sign-in required. Preferences and library stay on this device.</string>
     <string name="you_appearance_card_title">Theme &amp; Appearance</string>
-    <string name="you_api_card_title">API Providers &amp; Diagnostics</string>
-    <string name="you_api_card_subtitle">Piped &amp; Invidious instances, failover, region &amp; cache</string>
+    <string name="you_api_card_title">API Check &amp; Diagnostics</string>
+    <string name="you_api_card_subtitle">Check connection health, region &amp; playback cache</string>
     <string name="you_about_title">About YouFaa</string>
-    <string name="you_about_subtitle">Developed by Mr TK · TK OFFICIAL · Independent Piped &amp; Invidious client</string>
+    <string name="you_about_subtitle">Developed by Mr TK · TK OFFICIAL · Independent media player</string>
+    <string name="profile_stylized_name">＞━╬٨-ﮩﮩT♡ᴋ٨ـﮩﮩـ╬━＜</string>
+    <string name="profile_telegram_label">Telegram</string>
+    <string name="profile_email_label">Email</string>
+    <string name="profile_watch_history">Watch History</string>
+    <string name="profile_downloads">Downloads</string>
+    <string name="profile_no_history">Videos you watch will appear here.</string>
+    <string name="profile_no_downloads">Downloaded videos for offline playback will appear here.</string>
+    <string name="profile_see_all">See All</string>
+    <string name="profile_developer_credit">Developer: Mr TK</string>
+    <string name="cd_profile_logo">TK OFFICIAL profile logo</string>
 
     <!-- Settings & API Settings -->
     <string name="settings_title">Settings</string>
@@ -167,6 +177,17 @@
     <string name="api_auto_instance">Automatic (Healthy Best)</string>
     <string name="api_docs_piped">Piped Docs</string>
     <string name="api_docs_invidious">Invidious Docs</string>
+    <string name="api_preferred_quality">Preferred Video Quality</string>
+    <string name="quality_pref_auto">Auto (up to 720p)</string>
+    <string name="quality_pref_1080p">1080p</string>
+    <string name="quality_pref_720p">720p</string>
+    <string name="quality_pref_480p">480p</string>
+    <string name="quality_pref_360p">360p</string>
+    <string name="api_custom_instance_title">Custom HTTPS Instance URL</string>
+    <string name="api_custom_instance_hint">https://your-instance.example</string>
+    <string name="api_custom_instance_invalid">Enter a valid HTTPS URL (e.g. https://api.piped.private.coffee)</string>
+    <string name="api_custom_instance_saved">Custom instance saved: %1$s</string>
+    <string name="api_custom_instance_reset">Custom instance cleared (using Auto)</string>
 
     <string name="health_status_healthy">Healthy</string>
     <string name="health_status_degraded">Degraded</string>
@@ -194,7 +215,7 @@
     <string name="settings_haptics_title">Tactile haptics</string>
     <string name="settings_haptics_desc">Subtle feedback on Soft UI button presses when supported</string>
 
-    <string name="settings_disclaimer">YouFaa is an independent client for publicly available video feeds via Piped and Invidious APIs. It is not affiliated with YouTube and does not host video content.</string>
+    <string name="settings_disclaimer">YouFaa is an independent client for discovering and playing publicly available video feeds. It is not affiliated with YouTube and does not host video content.</string>
 
     <!-- App-wide State Messages -->
     <string name="state_loading">Loading content…</string>
@@ -203,17 +224,19 @@
     <string name="state_no_network_title">No internet connection</string>
     <string name="state_no_network_message">Check your Wi-Fi or mobile connection and try again.</string>
     <string name="state_timeout_title">Request timed out</string>
-    <string name="state_timeout_message">The API instance took too long to respond. Please retry or switch instances.</string>
-    <string name="state_provider_unavailable_title">Instance unavailable</string>
-    <string name="state_provider_unavailable_message">The selected Piped or Invidious server is temporarily unreachable.</string>
+    <string name="state_timeout_message">The connection took too long to respond. Please retry in a moment.</string>
+    <string name="state_provider_unavailable_title">Service unavailable</string>
+    <string name="state_provider_unavailable_message">The video service is temporarily unreachable. Please retry in a moment.</string>
     <string name="state_rate_limited_title">Too many requests</string>
-    <string name="state_rate_limited_message">The instance is rate-limiting requests right now. Wait a moment before retrying.</string>
+    <string name="state_rate_limited_message">Too many requests right now. Wait a moment before retrying.</string>
     <string name="state_invalid_response_title">Unexpected response</string>
-    <string name="state_invalid_response_message">The instance returned unreadable data. Try another instance or retry.</string>
+    <string name="state_invalid_response_message">Received unreadable data from the stream source. Please retry.</string>
     <string name="state_content_unavailable_title">Content unavailable</string>
-    <string name="state_content_unavailable_message">This video, stream, or endpoint is unavailable, restricted, or unsupported by the provider.</string>
+    <string name="state_content_unavailable_message">This video, stream, or section is unavailable or restricted right now.</string>
     <string name="state_offline_local_title">Offline local mode</string>
     <string name="state_offline_local_message">Showing locally stored items on your device.</string>
+    <string name="state_auth_required_title">Authorization required</string>
+    <string name="state_auth_required_message">Access to this stream requires authorization right now. Try another video or refresh.</string>
     <string name="action_open_library">Open Local Library</string>
 
     <!-- Accessibility Content Descriptions -->
@@ -265,9 +288,9 @@
     <string name="download_confirm_start">Confirm &amp; Download</string>
     <string name="download_unavailable_title">Download unavailable for this source</string>
     <string name="download_reason_live">Live streams cannot be downloaded.</string>
-    <string name="download_reason_no_direct_stream">This provider did not return a direct HTTPS progressive or audio file stream.</string>
+    <string name="download_reason_no_direct_stream">No direct HTTPS video or audio stream is available for this item.</string>
     <string name="download_reason_hls_dash_only">This source only offers adaptive HLS or DASH segments, which cannot be saved as a single direct file.</string>
-    <string name="download_reason_invalid_url">The stream URL provided by the instance failed HTTPS validation.</string>
+    <string name="download_reason_invalid_url">The stream URL failed HTTPS validation.</string>
     <string name="download_started">Download started: %1$s</string>
     <string name="download_status_queued">Queued</string>
     <string name="download_status_downloading">Downloading</string>
@@ -287,7 +310,9 @@
     <string name="download_empty_title">No downloaded media</string>
     <string name="download_empty_subtitle">Eligible direct streams you choose to save from the player appear here with real transfer progress.</string>
     <string name="download_progress_unknown">Downloading · size unknown</string>
+    <string name="download_progress_unknown_speed">Downloading · %1$s/s</string>
     <string name="download_progress_bytes">%1$s / %2$s</string>
+    <string name="download_progress_bytes_speed">%1$s / %2$s · %3$s/s</string>
     <string name="download_size_approx">%1$s saved</string>
     <string name="download_in_progress_short">Downloading (%1$s)</string>
 </resources>

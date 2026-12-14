@@ -77,11 +77,23 @@ class ShortsViewModel(
                 }
 
                 is ApiResult.Failure -> {
-                    if (discovered.isEmpty()) {
+                    if (discovered.isEmpty() && !prefs.autoFailover && prefs.preferredProvider != ApiProviderType.INVIDIOUS) {
                         _uiState.value = UiState.Error(ApiErrorMapper.toAppFailure(trendingRes.error))
                         _isRefreshing.value = false
                         return@launch
                     }
+                }
+            }
+
+            // 3. Include Invidious /api/v1/popular shortVideo items when available
+            if (prefs.autoFailover || prefs.preferredProvider == ApiProviderType.INVIDIOUS) {
+                val popularRes = videoRepository.getPopular(prefs = prefs, forceRefresh = forceRefresh)
+                if (popularRes is ApiResult.Success) {
+                    discovered.addAll(popularRes.data.filter { it.isShort })
+                } else if (popularRes is ApiResult.Failure && discovered.isEmpty()) {
+                    _uiState.value = UiState.Error(ApiErrorMapper.toAppFailure(popularRes.error))
+                    _isRefreshing.value = false
+                    return@launch
                 }
             }
 

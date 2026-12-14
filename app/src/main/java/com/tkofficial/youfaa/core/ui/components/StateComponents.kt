@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WifiOff
@@ -259,6 +260,7 @@ fun ErrorState(
         AppFailure.InvalidResponse -> Icons.Rounded.ErrorOutline
         AppFailure.ContentUnavailable -> Icons.Rounded.Block
         AppFailure.OfflineLocalOnly -> Icons.Rounded.CloudOff
+        AppFailure.AuthRequired -> Icons.Rounded.Lock
     }
     val tint = when (failure) {
         AppFailure.RateLimited, AppFailure.Timeout -> colors.warning

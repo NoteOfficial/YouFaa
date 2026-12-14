@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
@@ -35,6 +36,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +58,7 @@ import com.tkofficial.youfaa.core.model.Video
 import com.tkofficial.youfaa.core.ui.components.EmptyState
 import com.tkofficial.youfaa.core.ui.components.ErrorState
 import com.tkofficial.youfaa.core.ui.components.LoadingSkeleton
+import com.tkofficial.youfaa.core.ui.components.ScallopedStarburstLoader
 import com.tkofficial.youfaa.core.ui.components.SoftBottomSheet
 import com.tkofficial.youfaa.core.ui.components.SoftBrandBadge
 import com.tkofficial.youfaa.core.ui.components.SoftButton
@@ -65,6 +68,7 @@ import com.tkofficial.youfaa.core.ui.components.SoftMenuAction
 import com.tkofficial.youfaa.core.ui.components.SoftPopupMenu
 import com.tkofficial.youfaa.core.ui.components.ThemeChip
 import com.tkofficial.youfaa.core.ui.components.VideoCard
+import com.tkofficial.youfaa.core.ui.components.YouFaaLoaderSize
 import com.tkofficial.youfaa.core.util.ShareHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,12 +96,29 @@ fun HomeScreen(
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val progressMap by viewModel.watchProgressMap.collectAsStateWithLifecycle()
     val pullState = rememberPullToRefreshState()
+    val listState = rememberLazyListState()
 
     var headerVisible by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var actionVideo by remember { mutableStateOf<Video?>(null) }
 
     LaunchedEffect(Unit) { headerVisible = true }
+
+    val shouldTriggerLoadMore by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 4 && lastVisible >= total - 4
+        }
+    }
+
+    LaunchedEffect(shouldTriggerLoadMore, uiState) {
+        val success = (uiState as? UiState.Success)?.data ?: return@LaunchedEffect
+        if (shouldTriggerLoadMore && success.canLoadMore && !success.isLoadingMore) {
+            viewModel.loadMore()
+        }
+    }
 
     val categories = listOf(
         HomeFeedCategory.TRENDING to stringResource(R.string.home_filter_all),
@@ -129,6 +150,7 @@ fun HomeScreen(
                 .fillMaxSize(),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = dimens.md,
@@ -161,9 +183,7 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = colors.textPrimary,
                                 )
-                                val badgeLabel = (uiState as? UiState.Success)?.data?.activeProviderLabel
-                                    ?: prefs.preferredProvider.displayName
-                                SoftBrandBadge(label = badgeLabel)
+                                SoftBrandBadge(label = stringResource(R.string.brand_name))
                             }
 
                             Row(
@@ -197,11 +217,6 @@ fun HomeScreen(
                                                 label = stringResource(R.string.action_refresh),
                                                 icon = Icons.Rounded.Refresh,
                                                 onClick = viewModel::refresh,
-                                            ),
-                                            SoftMenuAction(
-                                                label = stringResource(R.string.api_settings_title),
-                                                icon = Icons.Rounded.Settings,
-                                                onClick = onOpenApiSettings,
                                             ),
                                             SoftMenuAction(
                                                 label = stringResource(R.string.action_settings),
@@ -338,13 +353,23 @@ fun HomeScreen(
 
                         if (payload.nextPageToken != null) {
                             item(key = "home_load_more") {
-                                SoftButton(
-                                    text = stringResource(R.string.action_load_more),
-                                    onClick = viewModel::loadMore,
-                                    loading = payload.isLoadingMore,
-                                    variant = SoftButtonVariant.TONAL,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                if (payload.isLoadingMore) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = dimens.sm),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ScallopedStarburstLoader(size = YouFaaLoaderSize.SMALL)
+                                    }
+                                } else {
+                                    SoftButton(
+                                        text = stringResource(R.string.action_load_more),
+                                        onClick = viewModel::loadMore,
+                                        variant = SoftButtonVariant.TONAL,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                     }

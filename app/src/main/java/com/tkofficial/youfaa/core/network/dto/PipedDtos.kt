@@ -1,6 +1,38 @@
 package com.tkofficial.youfaa.core.network.dto
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+
+object FlexibleNullableStringSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleNullableString", PrimitiveKind.STRING)
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+
+    override fun deserialize(decoder: Decoder): String? {
+        if (decoder is JsonDecoder) {
+            val element = decoder.decodeJsonElement()
+            if (element is JsonNull) return null
+            if (element is JsonPrimitive && element.isString) {
+                return element.content.takeIf { it.isNotBlank() }
+            }
+            return null
+        }
+        return decoder.decodeString()
+    }
+}
 
 @Serializable
 data class PipedStreamItemDto(
@@ -38,7 +70,9 @@ data class PipedStreamsResponseDto(
     val uploaderVerified: Boolean? = null,
     val uploaderSubscriberCount: Long? = null,
     val thumbnailUrl: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val hls: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val dash: String? = null,
     val livestream: Boolean? = null,
     val duration: Long? = null,
@@ -93,6 +127,7 @@ data class PipedSubtitleDto(
 @Serializable
 data class PipedCommentsResponseDto(
     val comments: List<PipedCommentDto>? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val nextpage: String? = null,
     val disabled: Boolean? = null,
     val commentCount: Long? = null,
@@ -117,6 +152,7 @@ data class PipedCommentDto(
 @Serializable
 data class PipedSearchResponseDto(
     val items: List<PipedStreamItemDto>? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val nextpage: String? = null,
     val suggestion: String? = null,
     val corrected: Boolean? = null,
@@ -135,6 +171,7 @@ data class PipedChannelResponseDto(
     val avatarUrl: String? = null,
     val bannerUrl: String? = null,
     val description: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val nextpage: String? = null,
     val subscriberCount: Long? = null,
     val verified: Boolean? = null,
@@ -145,6 +182,7 @@ data class PipedChannelResponseDto(
 @Serializable
 data class PipedChannelTabPageDto(
     val content: List<PipedStreamItemDto>? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val nextpage: String? = null,
 )
 
@@ -158,6 +196,7 @@ data class PipedPlaylistResponseDto(
     val uploaderUrl: String? = null,
     val uploaderAvatar: String? = null,
     val videos: Int? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     val nextpage: String? = null,
     val relatedStreams: List<PipedStreamItemDto>? = null,
 )

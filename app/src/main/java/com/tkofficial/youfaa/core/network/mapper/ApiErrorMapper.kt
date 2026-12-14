@@ -20,6 +20,7 @@ object ApiErrorMapper {
         val lowerBody = bodySnippet.orEmpty().lowercase()
         return when (statusCode) {
             429 -> AppError.RateLimited(retryAfterSeconds = retryAfterHeader?.trim()?.toLongOrNull())
+            401 -> AppError.AuthRequired(instanceUrl = instanceUrl, httpCode = 401)
             404 -> {
                 if (lowerBody.contains("not found") || lowerBody.contains("video unavailable") ||
                     lowerBody.contains("does not exist")
@@ -35,10 +36,32 @@ object ApiErrorMapper {
                     AppError.ContentNotFound
                 }
             }
-            403, 451 -> AppError.RestrictedContent(
-                reason = if (statusCode == 451) "Content unavailable in this region" else "Access restricted by provider",
-            )
-            400, 422 -> AppError.InvalidRequest("Invalid parameters for $endpoint")
+            403 -> {
+                val isStreamDetail = endpoint.startsWith("streams/") || endpoint.startsWith("/streams/") ||
+                    endpoint.contains("/api/v1/videos/")
+                when {
+                    lowerBody.contains("endpoint disabled") || lowerBody.contains("not available") ||
+                        lowerBody.contains("disabled") -> AppError.UnsupportedEndpoint(endpoint)
+                    !isStreamDetail && (
+                        lowerBody.trim() == "forbidden" ||
+                            lowerBody.contains("\"forbidden\"") ||
+                            lowerBody.isBlank()
+                        ) -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = 403)
+                    else -> AppError.RestrictedContent(reason = "Access restricted by provider")
+                }
+            }
+            451 -> AppError.RestrictedContent(reason = "Content unavailable in this region")
+            400 -> {
+                if (lowerBody.contains("tcpsocket") || lowerBody.contains("connection reset") ||
+                    lowerBody.contains("timed out") || lowerBody.contains("errorbacktrace") ||
+                    lowerBody.contains("eof")
+                ) {
+                    AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = 400)
+                } else {
+                    AppError.InvalidRequest("Invalid parameters for $endpoint")
+                }
+            }
+            422 -> AppError.InvalidRequest("Invalid parameters for $endpoint")
             501 -> AppError.UnsupportedEndpoint(endpoint)
             in 500..599 -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = statusCode)
             else -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = statusCode)
@@ -63,6 +86,7 @@ object ApiErrorMapper {
             is AppError.RateLimited -> AppFailure.RateLimited
             is AppError.ProviderUnavailable -> AppFailure.ProviderUnavailable
             is AppError.InvalidResponse -> AppFailure.InvalidResponse
+            is AppError.AuthRequired -> AppFailure.AuthRequired
             AppError.ContentNotFound,
             is AppError.RestrictedContent,
             is AppError.UnsupportedEndpoint,

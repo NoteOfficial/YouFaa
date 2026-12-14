@@ -85,10 +85,16 @@ class InstanceDiscoveryRepository(
 
         markdown.lineSequence().forEach { line ->
             val trimmed = line.trim()
-            if (trimmed.startsWith("|")) {
+            if (trimmed.contains("|")) {
                 val cells = trimmed.split('|').map { it.trim() }.filter { it.isNotEmpty() }
-                if (cells.size >= 2 && !cells[0].startsWith("---") && !cells[0].equals("Name", ignoreCase = true)) {
-                    val nameCell = cells[0].replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1").trim()
+                val firstCell = cells.firstOrNull().orEmpty()
+                if (cells.size >= 2 &&
+                    !firstCell.startsWith("---") &&
+                    !firstCell.startsWith(":--") &&
+                    !firstCell.equals("Name", ignoreCase = true) &&
+                    !firstCell.equals("Instance", ignoreCase = true)
+                ) {
+                    val nameCell = firstCell.replace(Regex("\\[([^]]+)]\\([^)]+\\)"), "$1").trim()
                     val apiCandidate = cells.drop(1).firstNotNullOfOrNull { cell ->
                         urlRegex.find(cell)?.value?.let(UrlValidator::normalizeHttpsBaseUrl)
                     }
@@ -112,7 +118,7 @@ class InstanceDiscoveryRepository(
 
     internal fun parseInvidiousInstancesJson(rawJson: String): List<ProviderInstance> {
         return try {
-            val root = httpClient.json.parseToJsonElement(rawJson).jsonArray
+            val root = httpClient.json.parseToJsonElement(rawJson) as? JsonArray ?: return emptyList()
             val parsed = mutableListOf<ProviderInstance>()
 
             root.forEach { entry ->
@@ -121,10 +127,10 @@ class InstanceDiscoveryRepository(
                 val domain = (tuple[0] as? JsonPrimitive)?.contentOrNull ?: return@forEach
                 val meta = tuple[1] as? JsonObject ?: return@forEach
 
-                val type = meta["type"]?.jsonPrimitive?.contentOrNull?.lowercase()
-                val apiEnabled = meta["api"]?.jsonPrimitive?.booleanOrNull
-                val uri = meta["uri"]?.jsonPrimitive?.contentOrNull
-                val region = meta["region"]?.jsonPrimitive?.contentOrNull
+                val type = (meta["type"] as? JsonPrimitive)?.contentOrNull?.lowercase()
+                val apiEnabled = (meta["api"] as? JsonPrimitive)?.booleanOrNull
+                val uri = (meta["uri"] as? JsonPrimitive)?.contentOrNull
+                val region = (meta["region"] as? JsonPrimitive)?.contentOrNull
 
                 if (type != null && type != "https") return@forEach
                 if (apiEnabled == false) return@forEach
@@ -132,7 +138,8 @@ class InstanceDiscoveryRepository(
                 val candidateUrl = UrlValidator.normalizeHttpsBaseUrl(uri ?: "https://$domain")
                     ?: return@forEach
 
-                val monitorStatus = meta["monitor"]?.jsonObject?.get("statusClass")?.jsonPrimitive?.contentOrNull
+                val monitorObj = meta["monitor"] as? JsonObject
+                val monitorStatus = (monitorObj?.get("statusClass") as? JsonPrimitive)?.contentOrNull
                 val initialStatus = when (monitorStatus?.lowercase()) {
                     "success" -> com.tkofficial.youfaa.core.model.InstanceHealthStatus.HEALTHY
                     "warning" -> com.tkofficial.youfaa.core.model.InstanceHealthStatus.DEGRADED
@@ -171,6 +178,8 @@ class InstanceDiscoveryRepository(
         return !lower.contains("github.com") &&
             !lower.contains("matrix.to") &&
             !lower.contains("uptime") &&
+            !lower.contains("shields.io") &&
+            !lower.contains("donate") &&
             !lower.endsWith("piped.video")
     }
 }

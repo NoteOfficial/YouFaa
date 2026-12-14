@@ -1,32 +1,30 @@
 # Release Notes — YouFaa v1.6.8 (versionCode 2)
 
 **Release Identifier:** `com.tkofficial.youfaa` · Version `1.6.8` (`2`)  
-**Developer / Brand:** Mr TK / **TK OFFICIAL**
+**Developer / Brand:** Mr TK / **TK OFFICIAL**  
+**Support:** `tkofficial68@gmail.com` · `https://t.me/tkParsonalChatBot`
 
 ---
 
-## Highlights in v1.6.8
+## Highlights & Final Audit Fixes in v1.6.8
 
-### Multi-Provider Discovery & Failover
-- Full support for **Piped** (13 endpoints) and **Invidious** (19 `/api/v1/` endpoints) with normalized video, short, channel, playlist, mix, caption, and comment models.
-- Runtime instance discovery from TeamPiped public instances markdown and `api.invidious.io/instances.json`, live latency/health probing, and automatic `429` cooldown + failover routing.
-- Opaque `nextpage` / `continuation` cursor preservation with duplicate-request protection and stable-ID deduplication.
+### Live-Verified Multi-Provider Discovery & Smart Failover
+- Full **Piped** and **Invidious** integration over strict HTTPS (`usesCleartextTraffic="false"`), verified live against public instances (`api.piped.private.coffee`, `invidious.f5.si`, `inv.nadeko.net`, `yt.chocolatemoo53.com`).
+- Fixed Invidious `/api/v1/channels/{id}/latest` (`{"videos":[...]}`) and `/api/v1/hashtag/{tag}` (`{"results":[...]}`) schema parsing, plus Piped boolean `false` tolerance on `hls`/`dash`/`nextpage` via `FlexibleNullableStringSerializer`.
+- Fixed Piped `ChannelTabType.PLAYLISTS` channel tab mapping so creator playlists load properly instead of being dropped.
+- Upgraded `ApiErrorMapper` and `ProviderRouter` (up to 6 attempts) to handle `401 AuthRequired`, `403 Endpoint disabled`, non-stream `403 Forbidden`, and Invidious `400 TCPSocket Connection reset` errors cleanly with automatic failover.
+- Added optional host-scoped custom auth headers (`Authorization` / `X-API-Key`) in `YouFaaHttpClient` for private self-hosted instances.
 
-### Media3 Playback, Background Audio, Audio-Only Mode & PiP
-- Adaptive playback supporting HLS, DASH, `MergingMediaSource` (video + audio streams), and progressive MP4 fallbacks.
-- Full player overlay and compact `MiniPlayerBar` with quality, audio track, caption, playback speed, 10s seek, up-next queue, toggleable **Background Audio** (`MediaSessionService` with `PendingIntent` notification return, `WAKE_LOCK`, and Android 13+ `POST_NOTIFICATIONS` prompt), **Audio-Only Mode** (disables video decoding/prefers direct audio tracks with Soft UI artwork display), and Android 8.0+ PiP.
+### Media3 Playback, Quality Presets, Background Audio & PiP
+- Added persistent **Preferred Video Quality** (`Auto`, `1080p`, `720p`, `480p`, `360p`) in `UserPreferences` + `ApiSettingsScreen` integrated cleanly with **Data Saver** clamping in `YouFaaPlayerController`.
+- Adaptive HLS, DASH, `MergingMediaSource` (video + audio), progressive MP4 playback (verified HTTP 206 range CDN streaming), **Audio-Only Mode**, `PlaybackService` (`MediaSessionService`) background audio notification controls, and Android 8.0+ PiP.
+- Updated `ShortsViewModel` and Invidious item mapping to detect `"type": "shortVideo"` items from `/api/v1/popular` as well as channel shorts and trending feeds.
 
-### Soft UI / Neumorphism, 4 Semantic Loaders & Bilingual Experience
-- Six Soft UI themes (*Obsidian Red*, *Lavender Dream*, *Mint Aura*, *Ocean Breeze*, *Sunset Coral*, *Champagne Gold*) in Light & Dark modes, centralized `MotionTokens`, and Reduced Motion support.
-- Four custom Compose `Canvas` loading animations (`MorphingBlobLoader`, `PulsingRippleLoader`, `ScallopedStarburstLoader`, `LiquidWaveFillLoader`) wired exclusively to their semantic contexts with lifecycle pause and Reduced Motion support.
-- Full **English** and **Bengali (`bn`)** localization across player labels, download statuses, Explore section headers, diagnostics badges, error recovery actions, and accessibility descriptions.
+### Rights-Aware Downloads & Real-Time Speed Tracking
+- Live transfer speed calculation (`downloadSpeedsBytesPerSec`) displayed alongside formatted byte progress in **Library → Downloads** and the Player overlay, plus `LiquidWaveFillLoader` and full Pause/Resume (`Range`), Cancel, Retry, SAF Export, and Delete cleanup.
+- Strict eligibility guard refusing live, HLS/DASH-only, `videoOnly`-only, and non-HTTPS sources with explicit explanations.
 
-### Local-Only Room v2 Library & Rights-Aware Downloads
-- On-device Watch History, playback resume offset (auto-cleared near completion), Watch Later, Local Playlists (create, rename, delete, reorder), Local Subscriptions, Search History, and **Downloads** (`Room v2` `MIGRATION_1_2`).
-- Rights-aware direct-stream downloads using OkHttp (`Range` pause/resume, MIME & storage validation, `MediaStore.Downloads` API 29+ / app Downloads API 24–28, optional SAF export, real byte progress wave, full file + DB deletion cleanup).
-
-### Quality, Security & CI/CD Hardening
-- Added coroutine `CancellationException` propagation protection in HTTP JSON decoding.
-- Fixed Android Auto Backup (`backup_rules.xml` & `data_extraction_rules.xml`) so only local `youfaa_local_library.db` and `datastore/` are backed up with zero Lint errors (`:app:lintDebug` passes with 0 errors).
-- Added ProGuard/R8 keep rules for Kotlinx Serialization DTOs, `@Serializable` navigation routes, Room, and Media3.
-- Added automated GitHub Actions CI & APK build workflow (`.github/workflows/android.yml`) running all 7 pure-JVM test suites (24/24 tests), `:app:lintDebug`, and `:app:assembleDebug`.
+### Soft UI, Localization & Quality Verification
+- 6 Soft UI Light/Dark themes, 4 lifecycle-aware Compose Canvas semantic loaders, full **English** & **Bengali (`bn`)** UI localization, and local-only Room v2 storage (`MIGRATION_1_2`).
+- Validated **Custom HTTPS Instance URL** editor in **API & Playback Settings** alongside live instance latency diagnostics and cache clearing.
+- Final verification: **31 / 31 pure-JVM unit tests passed**, **0 Lint errors** (`:app:lintDebug`), **0 `.java` files** (100% Kotlin), and verified **Debug APK** (`app/build/outputs/apk/debug/app-debug.apk`, 25 MB).

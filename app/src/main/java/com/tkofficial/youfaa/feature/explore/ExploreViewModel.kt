@@ -95,11 +95,35 @@ class ExploreViewModel(
                 )
             }
 
-            _uiState.value = when (result) {
-                is ApiResult.Failure -> UiState.Error(ApiErrorMapper.toAppFailure(result.error))
+            when (result) {
+                is ApiResult.Failure -> {
+                    _uiState.value = UiState.Error(ApiErrorMapper.toAppFailure(result.error))
+                }
                 is ApiResult.Success -> {
-                    val items = result.data.distinctBy { it.id }
-                    if (items.isEmpty()) UiState.Empty(EmptyReason.EXPLORE_FEED) else UiState.Success(items)
+                    val nonLive = result.data.filterNot { it.isLive }.distinctBy { it.id }
+                    if (nonLive.isNotEmpty()) {
+                        _uiState.value = UiState.Success(nonLive)
+                    } else {
+                        val fallbackQuery = when (section) {
+                            ExploreSection.MUSIC -> "trending new music hits"
+                            ExploreSection.GAMING -> "trending gaming highlights"
+                            ExploreSection.MOVIES -> "new movie trailers trending"
+                            else -> if (prefs.regionCode.equals("BD", ignoreCase = true)) {
+                                "bangla trending viral video"
+                            } else {
+                                "trending viral video"
+                            }
+                        }
+                        val fallback = videoRepository.search(prefs, fallbackQuery)
+                        val fallbackVideos = (fallback as? ApiResult.Success)
+                            ?.data?.payload?.videos?.filterNot { it.isLive }?.distinctBy { it.id }
+                            .orEmpty()
+                        _uiState.value = if (fallbackVideos.isEmpty()) {
+                            UiState.Empty(EmptyReason.EXPLORE_FEED)
+                        } else {
+                            UiState.Success(fallbackVideos)
+                        }
+                    }
                 }
             }
             _isRefreshing.value = false

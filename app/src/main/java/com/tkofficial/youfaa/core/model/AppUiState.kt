@@ -69,6 +69,13 @@ sealed class AppFailure(
         retryable = true,
         diagnosticTag = "offline_local_only",
     )
+
+    data object AuthRequired : AppFailure(
+        titleRes = R.string.state_auth_required_title,
+        messageRes = R.string.state_auth_required_message,
+        retryable = true,
+        diagnosticTag = "auth_required",
+    )
 }
 
 sealed interface UiState<out T> {

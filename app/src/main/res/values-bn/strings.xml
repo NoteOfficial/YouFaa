@@ -4,7 +4,7 @@
     <string name="brand_name">TK OFFICIAL</string>
     <string name="developer_name">Mr TK</string>
     <string name="app_version_label">সংস্করণ ১.৬.৮</string>
-    <string name="app_tagline">Piped ও Invidious ভিত্তিক উন্মুক্ত ভিডিও ক্লায়েন্ট</string>
+    <string name="app_tagline">দ্রুত ও স্বাধীন ভিডিও দেখা ও শোনার অ্যাপ</string>
 
     <!-- Bottom Navigation -->
     <string name="nav_home">হোম</string>
@@ -38,9 +38,9 @@
     <!-- Search -->
     <string name="search_hint">ভিডিও, চ্যানেল, প্লেলিস্ট বা লিংক খুঁজুন…</string>
     <string name="search_empty_title">পাবলিক ভিডিও ফিড খুঁজুন</string>
-    <string name="search_empty_subtitle">Piped ও Invidious সার্ভারে খুঁজুন অথবা সমর্থিত ভিডিও, চ্যানেল বা প্লেলিস্টের লিংক পেস্ট করুন।</string>
+    <string name="search_empty_subtitle">পাবলিক ভিডিও ফিড খুঁজুন অথবা সমর্থিত ভিডিও, চ্যানেল বা প্লেলিস্টের লিংক পেস্ট করুন।</string>
     <string name="search_no_results_title">কোনো ফলাফল পাওয়া যায়নি</string>
-    <string name="search_no_results_subtitle">অন্য শব্দ দিয়ে চেষ্টা করুন অথবা API সেটিংস থেকে সার্ভার পরিবর্তন করুন।</string>
+    <string name="search_no_results_subtitle">অন্য শব্দ দিয়ে চেষ্টা করুন অথবা সেটিংস থেকে অঞ্চল পরিবর্তন করুন।</string>
     <string name="search_history_title">সাম্প্রতিক স্থানীয় অনুসন্ধান</string>
     <string name="search_filter_all">সব</string>
     <string name="search_filter_videos">ভিডিও</string>
@@ -49,9 +49,9 @@
 
     <!-- Home -->
     <string name="home_title">YouFaa</string>
-    <string name="home_provider_badge">Piped / Invidious</string>
+    <string name="home_provider_badge">TK OFFICIAL</string>
     <string name="home_empty_title">কোনো ট্রেন্ডিং ভিডিও পাওয়া যায়নি</string>
-    <string name="home_empty_subtitle">বর্তমান সার্ভারটি এই অঞ্চলের জন্য খালি তালিকা দিয়েছে। রিফ্রেশ করুন বা API সেটিংস থেকে সার্ভার বদলান।</string>
+    <string name="home_empty_subtitle">এই অঞ্চল বা বিভাগের জন্য কোনো ভিডিও পাওয়া যায়নি। রিফ্রেশ করুন বা অন্য বিভাগ দেখুন।</string>
     <string name="home_filter_all">ট্রেন্ডিং</string>
     <string name="home_filter_music">সঙ্গীত</string>
     <string name="home_filter_gaming">গেমিং</string>
@@ -63,17 +63,17 @@
 
     <!-- Shorts -->
     <string name="shorts_title">শর্টস</string>
-    <string name="shorts_disclaimer">সক্রিয় সার্ভার ও স্থানীয় ফলো করা চ্যানেল থেকে প্রাপ্ত শর্ট ভিডিও — এটি সম্পূর্ণ YouTube Shorts ক্যাটালগ নয়।</string>
+    <string name="shorts_disclaimer">লাইভ ফিড ও ফলো করা চ্যানেল থেকে প্রাপ্ত শর্ট ভিডিও।</string>
     <string name="shorts_empty_title">কোনো শর্টস পাওয়া যায়নি</string>
-    <string name="shorts_empty_subtitle">শর্টস পোস্ট করা চ্যানেল স্থানীয়ভাবে ফলো করুন অথবা শর্টস-সমর্থিত Invidious সার্ভার বেছে নিন।</string>
+    <string name="shorts_empty_subtitle">চ্যানেল ফলো করুন বা আরও শর্ট ভিডিও পেতে রিফ্রেশ করুন।</string>
 
     <!-- Explore -->
     <string name="explore_title">এক্সপ্লোর</string>
-    <string name="explore_subtitle">সমর্থিত সার্ভার থেকে ট্রেন্ডিং, জনপ্রিয়, হ্যাশট্যাগ ও মিক্স</string>
+    <string name="explore_subtitle">ট্রেন্ডিং, জনপ্রিয়, সঙ্গীত, গেমিং ও চলচ্চিত্র</string>
     <string name="explore_empty_title">এই বিভাগে কোনো তথ্য পাওয়া যায়নি</string>
-    <string name="explore_empty_subtitle">সক্রিয় সার্ভার এই এন্ডপয়েন্ট সমর্থন নাও করতে পারে। অন্য সার্ভার বা বিভাগ চেষ্টা করুন।</string>
+    <string name="explore_empty_subtitle">এই মুহূর্তে কোনো ভিডিও পাওয়া যায়নি। অন্য বিভাগ দেখুন বা রিফ্রেশ করুন।</string>
     <string name="explore_region_label">অঞ্চল</string>
-    <string name="explore_hashtags_label">হ্যাশট্যাগ (Invidious)</string>
+    <string name="explore_hashtags_label">হ্যাশট্যাগ</string>
 
     <!-- Library -->
     <string name="library_title">লাইব্রেরি</string>
@@ -103,7 +103,7 @@
     <string name="player_related">পরবর্তী ও কিউ</string>
     <string name="player_subscribe_local">স্থানীয়ভাবে ফলো</string>
     <string name="player_subscribed_local">ফলো করা হচ্ছে</string>
-    <string name="player_comments_unavailable">এই ভিডিও বা সার্ভারে মন্তব্য অনুপলব্ধ বা বন্ধ আছে।</string>
+    <string name="player_comments_unavailable">এই ভিডিওতে মন্তব্য অনুপলব্ধ বা বন্ধ আছে।</string>
     <string name="player_comments_readonly">পাবলিক মন্তব্য (শুধু পড়ার জন্য)</string>
     <string name="player_live">লাইভ</string>
     <string name="player_auto_adaptive">স্বয়ংক্রিয় (অ্যাডাপ্টিভ)</string>
@@ -117,8 +117,8 @@
     <string name="channel_tab_streams">লাইভ</string>
     <string name="channel_tab_playlists">প্লেলিস্ট</string>
     <string name="channel_tab_community">কমিউনিটি</string>
-    <string name="channel_tab_unsupported">সক্রিয় সার্ভার এই ট্যাব সমর্থন করে না।</string>
-    <string name="playlist_public_badge">পাবলিক API প্লেলিস্ট</string>
+    <string name="channel_tab_unsupported">এই চ্যানেলের জন্য এই ট্যাবটি বর্তমানে অনুপলব্ধ।</string>
+    <string name="playlist_public_badge">পাবলিক প্লেলিস্ট</string>
     <string name="playlist_local_badge">আমার স্থানীয় প্লেলিস্ট</string>
     <string name="playlist_videos_count">%1$dটি ভিডিও</string>
     <string name="comments_replies_count">%1$dটি উত্তর</string>
@@ -135,10 +135,20 @@
     <string name="you_local_profile_title">স্থানীয় ডিভাইস প্রোফাইল</string>
     <string name="you_local_profile_subtitle">কোনো YouTube বা Google সাইন-ইন প্রয়োজন নেই। আপনার পছন্দ ও লাইব্রেরি ডিভাইসেই থাকে।</string>
     <string name="you_appearance_card_title">থিম ও চেহারা</string>
-    <string name="you_api_card_title">API প্রোভাইডার ও ডায়াগনস্টিকস</string>
-    <string name="you_api_card_subtitle">Piped ও Invidious সার্ভার, ফেইলওভার, অঞ্চল ও ক্যাশ</string>
+    <string name="you_api_card_title">API চেক ও ডায়াগনস্টিকস</string>
+    <string name="you_api_card_subtitle">সংযোগ পরীক্ষা, অঞ্চল ও প্লেব্যাক ক্যাশ</string>
     <string name="you_about_title">YouFaa সম্পর্কে</string>
-    <string name="you_about_subtitle">নির্মাতা: Mr TK · TK OFFICIAL · স্বাধীন Piped ও Invidious ক্লায়েন্ট</string>
+    <string name="you_about_subtitle">নির্মাতা: Mr TK · TK OFFICIAL · স্বাধীন মিডিয়া প্লেয়ার</string>
+    <string name="profile_stylized_name">＞━╬٨-ﮩﮩT♡ᴋ٨ـﮩﮩـ╬━＜</string>
+    <string name="profile_telegram_label">Telegram</string>
+    <string name="profile_email_label">Email</string>
+    <string name="profile_watch_history">দেখার ইতিহাস</string>
+    <string name="profile_downloads">ডাউনলোড</string>
+    <string name="profile_no_history">আপনার দেখা ভিডিওগুলো এখানে দেখা যাবে।</string>
+    <string name="profile_no_downloads">অফলাইনে দেখার জন্য ডাউনলোড করা ভিডিও এখানে থাকবে।</string>
+    <string name="profile_see_all">সব দেখুন</string>
+    <string name="profile_developer_credit">ডেভেলপার: Mr TK</string>
+    <string name="cd_profile_logo">TK OFFICIAL প্রোফাইল লোগো</string>
 
     <!-- Settings & API Settings -->
     <string name="settings_title">সেটিংস</string>
@@ -167,6 +177,17 @@
     <string name="api_auto_instance">স্বয়ংক্রিয় (সেরা সুস্থ সার্ভার)</string>
     <string name="api_docs_piped">Piped ডকস</string>
     <string name="api_docs_invidious">Invidious ডকস</string>
+    <string name="api_preferred_quality">পছন্দের ভিডিও মান</string>
+    <string name="quality_pref_auto">স্বয়ংক্রিয় (সর্বোচ্চ ৭২০p)</string>
+    <string name="quality_pref_1080p">১০৮০p</string>
+    <string name="quality_pref_720p">৭২০p</string>
+    <string name="quality_pref_480p">৪৮০p</string>
+    <string name="quality_pref_360p">৩৬০p</string>
+    <string name="api_custom_instance_title">কাস্টম HTTPS সার্ভার URL</string>
+    <string name="api_custom_instance_hint">https://your-instance.example</string>
+    <string name="api_custom_instance_invalid">সঠিক HTTPS URL লিখুন (যেমন https://api.piped.private.coffee)</string>
+    <string name="api_custom_instance_saved">কাস্টম সার্ভার সংরক্ষিত: %1$s</string>
+    <string name="api_custom_instance_reset">কাস্টম সার্ভার মুছে অটো মোড চালু হয়েছে</string>
 
     <string name="health_status_healthy">সুস্থ</string>
     <string name="health_status_degraded">ধীর</string>
@@ -194,7 +215,7 @@
     <string name="settings_haptics_title">হ্যাপটিক ফিডব্যাক</string>
     <string name="settings_haptics_desc">সমর্থিত ডিভাইসে সফট বাটনে মৃদু স্পর্শ-অনুভূতি</string>
 
-    <string name="settings_disclaimer">YouFaa হলো Piped এবং Invidious API-র মাধ্যমে উন্মুক্ত ভিডিও দেখার একটি স্বাধীন ক্লায়েন্ট। এটি YouTube-এর সাথে যুক্ত নয় এবং কোনো ভিডিও হোস্ট করে না।</string>
+    <string name="settings_disclaimer">YouFaa হলো উন্মুক্ত ভিডিও ফিড দেখা ও শোনার একটি স্বাধীন ক্লায়েন্ট। এটি YouTube-এর সাথে যুক্ত নয় এবং কোনো ভিডিও হোস্ট করে না।</string>
 
     <!-- App-wide State Messages -->
     <string name="state_loading">লোড হচ্ছে…</string>
@@ -203,17 +224,19 @@
     <string name="state_no_network_title">ইন্টারনেট সংযোগ নেই</string>
     <string name="state_no_network_message">আপনার Wi-Fi বা মোবাইল ডেটা পরীক্ষা করে আবার চেষ্টা করুন।</string>
     <string name="state_timeout_title">অনুরোধের সময় শেষ</string>
-    <string name="state_timeout_message">সার্ভার সাড়া দিতে বেশি সময় নিচ্ছে। আবার চেষ্টা করুন বা সার্ভার পরিবর্তন করুন।</string>
-    <string name="state_provider_unavailable_title">সার্ভার অনুপলব্ধ</string>
-    <string name="state_provider_unavailable_message">নির্বাচিত Piped বা Invidious সার্ভারটি সাময়িকভাবে বন্ধ আছে।</string>
+    <string name="state_timeout_message">সংযোগে সাড়া পেতে বেশি সময় লাগছে। একটু পরে আবার চেষ্টা করুন।</string>
+    <string name="state_provider_unavailable_title">সার্ভিস অনুপলব্ধ</string>
+    <string name="state_provider_unavailable_message">ভিডিও সার্ভিস সাময়িকভাবে অপ্রাপ্য। একটু পরে আবার চেষ্টা করুন।</string>
     <string name="state_rate_limited_title">অতিরিক্ত অনুরোধ</string>
-    <string name="state_rate_limited_message">সার্ভারটি এখন অনুরোধ সীমাবদ্ধ করেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।</string>
+    <string name="state_rate_limited_message">অনেক বেশি অনুরোধ পাঠানো হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।</string>
     <string name="state_invalid_response_title">অপ্রত্যাশিত তথ্য</string>
-    <string name="state_invalid_response_message">সার্ভার থেকে সঠিক তথ্য আসেনি। আবার চেষ্টা করুন।</string>
+    <string name="state_invalid_response_message">স্ট্রিম উৎস থেকে সঠিক তথ্য আসেনি। আবার চেষ্টা করুন।</string>
     <string name="state_content_unavailable_title">কনটেন্ট পাওয়া যায়নি</string>
-    <string name="state_content_unavailable_message">এই ভিডিও, স্ট্রিম বা এন্ডপয়েন্টটি অনুপলব্ধ, সীমাবদ্ধ বা এই সার্ভারে সমর্থিত নয়।</string>
+    <string name="state_content_unavailable_message">এই ভিডিও, স্ট্রিম বা বিভাগটি বর্তমানে অনুপলব্ধ বা সীমাবদ্ধ।</string>
     <string name="state_offline_local_title">অফলাইন স্থানীয় মোড</string>
     <string name="state_offline_local_message">এই ডিভাইসে সংরক্ষিত আইটেম দেখানো হচ্ছে।</string>
+    <string name="state_auth_required_title">অনুমোদন প্রয়োজন</string>
+    <string name="state_auth_required_message">এই স্ট্রিমটি চালাতে অনুমোদন প্রয়োজন। অন্য ভিডিও চেষ্টা করুন বা রিফ্রেশ করুন।</string>
     <string name="action_open_library">স্থানীয় লাইব্রেরি খুলুন</string>
 
     <!-- Accessibility Content Descriptions -->
@@ -265,9 +288,9 @@
     <string name="download_confirm_start">নিশ্চিত ও ডাউনলোড</string>
     <string name="download_unavailable_title">এই উৎসের জন্য ডাউনলোড অনুপলব্ধ</string>
     <string name="download_reason_live">লাইভ স্ট্রিম ডাউনলোড করা যায় না।</string>
-    <string name="download_reason_no_direct_stream">এই সার্ভার কোনো সরাসরি HTTPS প্রগ্রেসিভ বা অডিও ফাইল দেয়নি।</string>
+    <string name="download_reason_no_direct_stream">এই আইটেমের জন্য কোনো সরাসরি HTTPS ভিডিও বা অডিও স্ট্রিম পাওয়া যায়নি।</string>
     <string name="download_reason_hls_dash_only">এই উৎসে কেবল খণ্ডিত HLS বা DASH স্ট্রিম রয়েছে, যা একক ফাইল হিসেবে সংরক্ষণ করা যায় না।</string>
-    <string name="download_reason_invalid_url">সার্ভারের দেওয়া স্ট্রিম লিংক HTTPS যাচাইয়ে উত্তীর্ণ হয়নি।</string>
+    <string name="download_reason_invalid_url">স্ট্রিম লিংকটি HTTPS যাচাইয়ে উত্তীর্ণ হয়নি।</string>
     <string name="download_started">ডাউনলোড শুরু হয়েছে: %1$s</string>
     <string name="download_status_queued">অপেক্ষমাণ</string>
     <string name="download_status_downloading">ডাউনলোড হচ্ছে</string>
@@ -287,7 +310,9 @@
     <string name="download_empty_title">কোনো ডাউনলোড করা মিডিয়া নেই</string>
     <string name="download_empty_subtitle">প্লেয়ার থেকে অনুমোদিত সরাসরি স্ট্রিম সংরক্ষণ করলে প্রকৃত অগ্রগতিসহ এখানে দেখা যাবে।</string>
     <string name="download_progress_unknown">ডাউনলোড হচ্ছে · আকার অজানা</string>
+    <string name="download_progress_unknown_speed">ডাউনলোড হচ্ছে · %1$s/সে</string>
     <string name="download_progress_bytes">%1$s / %2$s</string>
+    <string name="download_progress_bytes_speed">%1$s / %2$s · %3$s/সে</string>
     <string name="download_size_approx">%1$s সংরক্ষিত</string>
     <string name="download_in_progress_short">ডাউনলোড হচ্ছে (%1$s)</string>
 </resources>

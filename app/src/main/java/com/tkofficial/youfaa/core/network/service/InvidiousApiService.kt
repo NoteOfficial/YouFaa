@@ -11,6 +11,7 @@ import com.tkofficial.youfaa.core.network.dto.InvidiousChannelPlaylistsDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousChannelVideosPageDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousCommentsResponseDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousCommunityResponseDto
+import com.tkofficial.youfaa.core.network.dto.InvidiousHashtagResponseDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousMixDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousPlaylistDto
 import com.tkofficial.youfaa.core.network.dto.InvidiousResolveUrlDto
@@ -192,8 +193,14 @@ class InvidiousApiService(
             ?: return ApiResult.Failure(AppError.InvalidRequest("Invalid Invidious URL"))
         return when (val raw = httpClient.getString(url, ApiProviderType.INVIDIOUS, baseUrl, "/api/v1/channels/$validId/latest")) {
             is ApiResult.Failure -> raw
-            is ApiResult.Success -> httpClient.decodeJson<List<InvidiousVideoItemDto>>(raw.data)
-                .let { wrapResult(it, baseUrl) }
+            is ApiResult.Success -> when (val parsed = parseChannelVideosOrArray(raw.data, baseUrl)) {
+                is ApiResult.Failure -> parsed
+                is ApiResult.Success -> ApiResult.Success(
+                    parsed.data.videos.orEmpty(),
+                    ApiProviderType.INVIDIOUS,
+                    baseUrl,
+                )
+            }
         }
     }
 
@@ -306,8 +313,7 @@ class InvidiousApiService(
         ) ?: return ApiResult.Failure(AppError.InvalidRequest("Invalid Invidious URL"))
         return when (val raw = httpClient.getString(url, ApiProviderType.INVIDIOUS, baseUrl, "/api/v1/hashtag/$cleanTag")) {
             is ApiResult.Failure -> raw
-            is ApiResult.Success -> httpClient.decodeJson<List<InvidiousVideoItemDto>>(raw.data)
-                .let { wrapResult(it, baseUrl) }
+            is ApiResult.Success -> parseHashtagVideosOrArray(raw.data, baseUrl)
         }
     }
 
@@ -364,6 +370,30 @@ class InvidiousApiService(
             ApiResult.Success(dto, ApiProviderType.INVIDIOUS, baseUrl)
         } catch (_: Throwable) {
             ApiResult.Failure(AppError.InvalidResponse("Failed to parse channel videos"))
+        }
+    }
+
+    private fun parseHashtagVideosOrArray(
+        raw: String,
+        baseUrl: String,
+    ): ApiResult<List<InvidiousVideoItemDto>> {
+        val trimmed = raw.trimStart()
+        if (trimmed.startsWith("<")) {
+            return ApiResult.Failure(AppError.ProviderUnavailable(instanceUrl = baseUrl))
+        }
+        return try {
+            val element = httpClient.json.parseToJsonElement(raw)
+            val list = when (element) {
+                is JsonObject -> {
+                    val dto = httpClient.json.decodeFromJsonElement<InvidiousHashtagResponseDto>(element)
+                    dto.results ?: dto.videos.orEmpty()
+                }
+                is JsonArray -> httpClient.json.decodeFromJsonElement<List<InvidiousVideoItemDto>>(element)
+                else -> return ApiResult.Failure(AppError.InvalidResponse("Unexpected hashtag JSON"))
+            }
+            ApiResult.Success(list, ApiProviderType.INVIDIOUS, baseUrl)
+        } catch (_: Throwable) {
+            ApiResult.Failure(AppError.InvalidResponse("Failed to parse hashtag videos"))
         }
     }
 

@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.tkofficial.youfaa.core.model.ApiProviderType
 import com.tkofficial.youfaa.core.model.AppLanguage
 import com.tkofficial.youfaa.core.model.AppThemeId
+import com.tkofficial.youfaa.core.model.PreferredVideoQuality
 import com.tkofficial.youfaa.core.model.ThemeMode
 import com.tkofficial.youfaa.core.preferences.DataStoreUserPreferencesRepository
 import com.tkofficial.youfaa.feature.main.MainViewModel
@@ -59,11 +60,21 @@ class YouFaaViewModelTest {
         viewModel.setRegionCode("BD")
         viewModel.setAutoplayNext(false)
         viewModel.setDataSaver(true)
+        viewModel.setPreferredQuality(PreferredVideoQuality.P1080)
         viewModel.setBackgroundAudioEnabled(false)
         viewModel.setAudioOnlyMode(true)
         advanceUntilIdle()
 
-        val saved = repo.preferences.first()
+        val saved = kotlinx.coroutines.withContext(Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(3_000L) {
+                repo.preferences.first {
+                    it.themeId == AppThemeId.MINT_AURA &&
+                        it.themeMode == ThemeMode.LIGHT &&
+                        it.language == AppLanguage.BENGALI &&
+                        it.audioOnlyMode
+                }
+            }
+        }
         assertEquals(AppThemeId.MINT_AURA, saved.themeId)
         assertEquals(ThemeMode.LIGHT, saved.themeMode)
         assertEquals(AppLanguage.BENGALI, saved.language)
@@ -75,8 +86,22 @@ class YouFaaViewModelTest {
         assertEquals("BD", saved.regionCode)
         assertFalse(saved.autoplayNext)
         assertTrue(saved.dataSaver)
+        assertEquals(PreferredVideoQuality.P1080, saved.preferredQuality)
         assertFalse(saved.backgroundAudioEnabled)
         assertTrue(saved.audioOnlyMode)
+
+        assertNull(viewModel.applyCustomInstanceUrl("http://insecure.example.com"))
+        assertEquals(
+            "https://custom.piped.example",
+            viewModel.applyCustomInstanceUrl("https://custom.piped.example///"),
+        )
+        advanceUntilIdle()
+        val updated = kotlinx.coroutines.withContext(Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(3_000L) {
+                repo.preferences.first { it.manualInstanceUrl == "https://custom.piped.example" }
+            }
+        }
+        assertEquals("https://custom.piped.example", updated.manualInstanceUrl)
 
         viewModel.showToast("Saved")
         assertEquals("Saved", viewModel.toastMessage.value?.text)

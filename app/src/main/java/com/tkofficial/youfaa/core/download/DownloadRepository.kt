@@ -24,6 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -125,11 +129,23 @@ class DownloadRepository(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val pausedIds = ConcurrentHashMap.newKeySet<String>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
+    private val _downloadSpeedsBytesPerSec = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     val downloads: Flow<List<DownloadEntity>> = downloadDao.observeAll()
+    val downloadSpeedsBytesPerSec: StateFlow<Map<String, Long>> = _downloadSpeedsBytesPerSec.asStateFlow()
 
     fun observeForVideo(videoId: String): Flow<List<DownloadEntity>> =
         downloadDao.observeForVideo(videoId)
+
+    private fun updateSpeed(downloadId: String, bytesPerSec: Long?) {
+        _downloadSpeedsBytesPerSec.update { current ->
+            if (bytesPerSec == null || bytesPerSec <= 0L) {
+                current - downloadId
+            } else {
+                current + (downloadId to bytesPerSec)
+            }
+        }
+    }
 
     suspend fun enqueueDownload(video: Video, option: DownloadOption): DownloadEntity {
         stagingDir.mkdirs()
@@ -189,6 +205,7 @@ class DownloadRepository(
     fun cancelDownload(downloadId: String) {
         cancelledIds.add(downloadId)
         pausedIds.remove(downloadId)
+        updateSpeed(downloadId, null)
         val running = activeJobs.remove(downloadId)
         running?.cancel()
         scope.launch {
@@ -209,6 +226,7 @@ class DownloadRepository(
     suspend fun deleteDownload(downloadId: String) {
         cancelledIds.add(downloadId)
         pausedIds.remove(downloadId)
+        updateSpeed(downloadId, null)
         activeJobs.remove(downloadId)?.cancel()
         val entity = downloadDao.getById(downloadId)
         if (entity != null) {
@@ -397,7 +415,11 @@ class DownloadRepository(
                                 output.write(buffer, 0, read)
                                 writtenBytes += read
                                 val now = System.currentTimeMillis()
-                                if (writtenBytes - lastReportedBytes >= 64 * 1024 || now - lastReportTimeMs >= 200L) {
+                                val deltaBytes = writtenBytes - lastReportedBytes
+                                val deltaTimeMs = (now - lastReportTimeMs).coerceAtLeast(1L)
+                                if (deltaBytes >= 64 * 1024 || deltaTimeMs >= 200L) {
+                                    val speedBps = (deltaBytes * 1000L) / deltaTimeMs
+                                    updateSpeed(downloadId, speedBps)
                                     lastReportedBytes = writtenBytes
                                     lastReportTimeMs = now
                                     downloadDao.updateState(
@@ -502,6 +524,8 @@ class DownloadRepository(
                 errorMessage = t.message ?: "Download error",
                 updatedAtMs = System.currentTimeMillis(),
             )
+        } finally {
+            updateSpeed(downloadId, null)
         }
     }
 

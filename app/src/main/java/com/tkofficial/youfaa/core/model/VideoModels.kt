@@ -254,6 +254,8 @@ sealed class AppError(
         AppError(false, "restricted", reason ?: "Content is restricted or age/geo blocked")
     data class UnsupportedEndpoint(val endpoint: String) :
         AppError(false, "unsupported_endpoint", "Endpoint unsupported by selected instance: $endpoint")
+    data class AuthRequired(val instanceUrl: String? = null, val httpCode: Int = 401) :
+        AppError(false, "auth_required", "Instance requires an API key or authorization")
     data class InvalidRequest(val detail: String) :
         AppError(false, "invalid_request", detail)
 }

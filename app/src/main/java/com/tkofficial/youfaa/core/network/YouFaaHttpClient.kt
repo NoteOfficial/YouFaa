@@ -13,31 +13,98 @@ import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 class YouFaaHttpClient(
     val okHttpClient: OkHttpClient = defaultOkHttpClient(),
     val json: Json = defaultJson(),
+    private val customAuthHeadersProvider: (HttpUrl) -> Map<String, String> = { emptyMap() },
 ) {
     suspend fun getString(
         url: HttpUrl,
         provider: ApiProviderType? = null,
         instanceBaseUrl: String? = null,
         endpointLabel: String = url.encodedPath,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): ApiResult<String> {
         if (!url.isHttps) {
             return ApiResult.Failure(AppError.InvalidRequest("Only HTTPS endpoints are permitted"))
         }
 
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
             .header("Accept", "application/json, text/markdown;q=0.9, */*;q=0.8")
-            .header("User-Agent", "YouFaa/1.6.8 (Android; TK OFFICIAL)")
+            .header("User-Agent", MOBILE_CHROME_USER_AGENT)
             .get()
-            .build()
 
+        extraHeaders.forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) {
+                reqBuilder.header(key, value)
+            }
+        }
+
+        customAuthHeadersProvider(url).forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank() &&
+                (key.equals("Authorization", ignoreCase = true) || key.equals("X-API-Key", ignoreCase = true))
+            ) {
+                reqBuilder.header(key, value)
+            }
+        }
+        return executeStringCall(
+            request = reqBuilder.build(),
+            url = url,
+            provider = provider,
+            instanceBaseUrl = instanceBaseUrl,
+            endpointLabel = endpointLabel,
+        )
+    }
+
+    suspend fun postJson(
+        url: HttpUrl,
+        jsonBody: String,
+        provider: ApiProviderType? = null,
+        instanceBaseUrl: String? = null,
+        endpointLabel: String = url.encodedPath,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): ApiResult<String> {
+        if (!url.isHttps) {
+            return ApiResult.Failure(AppError.InvalidRequest("Only HTTPS endpoints are permitted"))
+        }
+
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", MOBILE_CHROME_USER_AGENT)
+            .post(jsonBody.toRequestBody(mediaType))
+
+        extraHeaders.forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) {
+                reqBuilder.header(key, value)
+            }
+        }
+
+        return executeStringCall(
+            request = reqBuilder.build(),
+            url = url,
+            provider = provider,
+            instanceBaseUrl = instanceBaseUrl,
+            endpointLabel = endpointLabel,
+        )
+    }
+
+    private suspend fun executeStringCall(
+        request: Request,
+        url: HttpUrl,
+        provider: ApiProviderType?,
+        instanceBaseUrl: String?,
+        endpointLabel: String,
+    ): ApiResult<String> {
         return suspendCancellableCoroutine { continuation ->
             val call = okHttpClient.newCall(request)
             continuation.invokeOnCancellation {
@@ -104,6 +171,9 @@ class YouFaaHttpClient(
     }
 
     companion object {
+        const val MOBILE_CHROME_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
         fun defaultJson(): Json = Json {
             ignoreUnknownKeys = true
             isLenient = true

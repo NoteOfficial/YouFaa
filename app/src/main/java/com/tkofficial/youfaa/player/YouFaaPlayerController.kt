@@ -1,9 +1,11 @@
 package com.tkofficial.youfaa.player
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -16,6 +18,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.tkofficial.youfaa.core.database.LocalLibraryRepository
 import com.tkofficial.youfaa.core.model.ApiResult
 import com.tkofficial.youfaa.core.model.AppError
@@ -74,7 +79,10 @@ class YouFaaPlayerController(
     private var loadJob: Job? = null
     private var progressTickerJob: Job? = null
     private var serviceStarted = false
+    private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     private var preparedAudioOnlyStream = false
+    private var directFallbackAttempted = false
+    private val attemptedStreamKeys = mutableSetOf<String>()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -101,14 +109,31 @@ class YouFaaPlayerController(
         override fun onPlayerError(error: PlaybackException) {
             val current = _state.value
             val activeVideo = current.activeVideo
-            if (activeVideo != null && !current.fallbackAttempted) {
-                attemptAlternativeProviderPlayback(activeVideo, current.positionMs)
-            } else {
+            if (activeVideo == null || current.isLocalFile) {
                 _state.update {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
                         error = AppError.ProviderUnavailable(activeVideo?.instanceBaseUrl),
+                    )
+                }
+                return
+            }
+
+            if (attemptNextCandidateStream(activeVideo, current.positionMs)) {
+                return
+            }
+
+            if (!current.fallbackAttempted) {
+                attemptAlternativeProviderPlayback(activeVideo, current.positionMs)
+            } else if (!directFallbackAttempted) {
+                attemptDirectFallbackPlayback(activeVideo, current.positionMs)
+            } else {
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        error = AppError.ProviderUnavailable(activeVideo.instanceBaseUrl),
                     )
                 }
             }
@@ -126,6 +151,8 @@ class YouFaaPlayerController(
     ) {
         loadJob?.cancel()
         persistCurrentProgress()
+        attemptedStreamKeys.clear()
+        directFallbackAttempted = false
 
         val effectiveQueue = if (queue.isNotEmpty()) queue else listOf(video)
         val index = effectiveQueue.indexOfFirst { it.id == video.id }.let { if (it >= 0) it else 0 }
@@ -178,7 +205,7 @@ class YouFaaPlayerController(
                     val finalVideo = detailed.copy(captions = captions)
                     localLibraryRepository.recordWatchHistory(finalVideo)
 
-                    val defaultQuality = pickDefaultQuality(finalVideo, prefs.dataSaver)
+                    val defaultQuality = selectInitialQuality(finalVideo, prefs)
                     val defaultAudio = finalVideo.audioStreams.firstOrNull()
 
                     val mergedQueue = if (effectiveQueue.size <= 1 && finalVideo.relatedVideos.isNotEmpty()) {
@@ -211,6 +238,43 @@ class YouFaaPlayerController(
         }
     }
 
+    private fun attemptNextCandidateStream(video: Video, positionMs: Long): Boolean {
+        val currentState = _state.value
+        val fallbackAudio = currentState.selectedAudio ?: video.audioStreams.firstOrNull()
+
+        // 1. Try untried muxed stream
+        val untriedMuxed = video.videoStreams.firstOrNull {
+            !it.videoOnly && !it.isHls && !it.isDash && attemptedStreamKeys.add("v:${it.url}")
+        }
+        if (untriedMuxed != null) {
+            _state.update { it.copy(selectedQuality = untriedMuxed, error = null) }
+            prepareAndPlay(video, untriedMuxed, fallbackAudio, currentState.selectedCaption, positionMs)
+            return true
+        }
+
+        // 2. Try HLS manifest
+        val hls = video.hlsUrl
+        if (!hls.isNullOrBlank() && attemptedStreamKeys.add("hls:$hls")) {
+            _state.update { it.copy(selectedQuality = null, error = null) }
+            prepareAndPlay(video, null, fallbackAudio, currentState.selectedCaption, positionMs)
+            return true
+        }
+
+        // 3. Try untried adaptive stream paired with audio
+        if (fallbackAudio != null) {
+            val untriedAdaptive = video.videoStreams.firstOrNull {
+                it.videoOnly && attemptedStreamKeys.add("v:${it.url}")
+            }
+            if (untriedAdaptive != null) {
+                _state.update { it.copy(selectedQuality = untriedAdaptive, selectedAudio = fallbackAudio, error = null) }
+                prepareAndPlay(video, untriedAdaptive, fallbackAudio, currentState.selectedCaption, positionMs)
+                return true
+            }
+        }
+
+        return false
+    }
+
     private fun attemptAlternativeProviderPlayback(failedVideo: Video, positionMs: Long) {
         loadJob?.cancel()
         loadJob = scope.launch {
@@ -219,7 +283,7 @@ class YouFaaPlayerController(
             when (val alt = videoRepository.getAlternativeProviderVideo(prefs, failedVideo.id, failedVideo.provider)) {
                 is ApiResult.Success -> {
                     val altVideo = alt.data
-                    val quality = pickDefaultQuality(altVideo, prefs.dataSaver)
+                    val quality = selectInitialQuality(altVideo, prefs)
                     val audio = altVideo.audioStreams.firstOrNull()
                     _state.update {
                         it.copy(
@@ -233,11 +297,54 @@ class YouFaaPlayerController(
                 }
 
                 is ApiResult.Failure -> {
+                    attemptDirectFallbackPlayback(failedVideo, positionMs, alt.error)
+                }
+            }
+        }
+    }
+
+    private fun attemptDirectFallbackPlayback(
+        failedVideo: Video,
+        positionMs: Long,
+        previousError: AppError? = null,
+    ) {
+        if (directFallbackAttempted) {
+            _state.update {
+                it.copy(
+                    isLoadingStream = false,
+                    isPlaying = false,
+                    error = previousError ?: AppError.ProviderUnavailable(failedVideo.instanceBaseUrl),
+                )
+            }
+            return
+        }
+        directFallbackAttempted = true
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            _state.update { it.copy(isLoadingStream = true, error = null) }
+            val prefs = preferencesProvider()
+            when (val direct = videoRepository.getDirectFallbackVideo(prefs, failedVideo.id)) {
+                is ApiResult.Success -> {
+                    val directVideo = direct.data
+                    val quality = selectInitialQuality(directVideo, prefs)
+                    val audio = directVideo.audioStreams.firstOrNull()
+                    _state.update {
+                        it.copy(
+                            activeVideo = directVideo,
+                            isLoadingStream = false,
+                            selectedQuality = quality,
+                            selectedAudio = audio,
+                        )
+                    }
+                    prepareAndPlay(directVideo, quality, audio, _state.value.selectedCaption, positionMs)
+                }
+
+                is ApiResult.Failure -> {
                     _state.update {
                         it.copy(
                             isLoadingStream = false,
                             isPlaying = false,
-                            error = alt.error,
+                            error = previousError ?: direct.error,
                         )
                     }
                 }
@@ -278,6 +385,7 @@ class YouFaaPlayerController(
 
         // When audio-only mode is active and a dedicated audio stream is available, stream audio directly
         if (audioOnly && audio != null) {
+            attemptedStreamKeys.add("a:${audio.url}")
             val item = MediaItem.Builder()
                 .setUri(audio.url)
                 .setMediaId(video.id)
@@ -287,22 +395,37 @@ class YouFaaPlayerController(
             exoPlayer.setMediaSource(ProgressiveMediaSource.Factory(httpFactory).createMediaSource(item), startPositionMs)
             preparedAudioOnlyStream = true
         } else if (variant == null && !video.hlsUrl.isNullOrBlank()) {
+            attemptedStreamKeys.add("hls:${video.hlsUrl}")
             val item = MediaItem.Builder()
                 .setUri(video.hlsUrl)
+                .setMimeType(MimeTypes.APPLICATION_M3U8)
                 .setMediaId(video.id)
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
             exoPlayer.setMediaItem(item, startPositionMs)
         } else if (variant == null && !video.dashUrl.isNullOrBlank()) {
+            attemptedStreamKeys.add("dash:${video.dashUrl}")
             val item = MediaItem.Builder()
                 .setUri(video.dashUrl)
+                .setMimeType(MimeTypes.APPLICATION_MPD)
+                .setMediaId(video.id)
+                .setMediaMetadata(metadata)
+                .setSubtitleConfigurations(subtitleConfigs)
+                .build()
+            exoPlayer.setMediaItem(item, startPositionMs)
+        } else if (variant != null && (variant.isHls || variant.url.contains(".m3u8", ignoreCase = true))) {
+            attemptedStreamKeys.add("v:${variant.url}")
+            val item = MediaItem.Builder()
+                .setUri(variant.url)
+                .setMimeType(MimeTypes.APPLICATION_M3U8)
                 .setMediaId(video.id)
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
             exoPlayer.setMediaItem(item, startPositionMs)
         } else if (variant != null && variant.videoOnly && audio != null) {
+            attemptedStreamKeys.add("v:${variant.url}")
             val videoItem = MediaItem.Builder()
                 .setUri(variant.url)
                 .setMediaId(video.id)
@@ -322,13 +445,18 @@ class YouFaaPlayerController(
                 _state.update { it.copy(error = AppError.InvalidResponse("No playable stream URL")) }
                 return
             }
-            val item = MediaItem.Builder()
+            attemptedStreamKeys.add("v:$fallbackUrl")
+            val itemBuilder = MediaItem.Builder()
                 .setUri(fallbackUrl)
                 .setMediaId(video.id)
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
-                .build()
-            exoPlayer.setMediaItem(item, startPositionMs)
+            if (fallbackUrl.contains(".m3u8", ignoreCase = true)) {
+                itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            } else if (fallbackUrl.contains(".mpd", ignoreCase = true)) {
+                itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+            }
+            exoPlayer.setMediaItem(itemBuilder.build(), startPositionMs)
         }
 
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -506,7 +634,10 @@ class YouFaaPlayerController(
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         preparedAudioOnlyStream = false
+        attemptedStreamKeys.clear()
+        directFallbackAttempted = false
         serviceStarted = false
+        releaseMediaController()
         PlaybackService.stopService(context)
         _state.value = PlayerUiState()
     }
@@ -540,22 +671,36 @@ class YouFaaPlayerController(
         }
     }
 
-    private fun pickDefaultQuality(video: Video, dataSaver: Boolean): StreamVariant? {
-        if (video.isLive && !video.hlsUrl.isNullOrBlank()) return null
-        if (video.videoStreams.isEmpty()) return null
-        val maxTargetHeight = if (dataSaver) 480 else 720
-        val muxed = video.videoStreams.filter { !it.videoOnly }
-        val pool = if (muxed.isNotEmpty() && dataSaver) muxed else video.videoStreams
-        return pool.filter { it.height in 1..maxTargetHeight }.maxByOrNull { it.height }
-            ?: pool.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+    private fun ensureServiceStarted() {
+        val appContext = context.applicationContext
+        if (!serviceStarted) {
+            val serviceIntent = Intent(appContext, PlaybackService::class.java)
+            runCatching {
+                ContextCompat.startForegroundService(appContext, serviceIntent)
+                serviceStarted = true
+            }.onFailure {
+                runCatching {
+                    appContext.startService(serviceIntent)
+                    serviceStarted = true
+                }
+            }
+        }
+        if (mediaControllerFuture == null) {
+            runCatching {
+                val sessionToken = SessionToken(
+                    appContext,
+                    ComponentName(appContext, PlaybackService::class.java),
+                )
+                mediaControllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
+            }
+        }
     }
 
-    private fun ensureServiceStarted() {
-        if (serviceStarted) return
-        runCatching {
-            context.startService(Intent(context, PlaybackService::class.java))
-            serviceStarted = true
+    private fun releaseMediaController() {
+        mediaControllerFuture?.let { future ->
+            runCatching { MediaController.releaseFuture(future) }
         }
+        mediaControllerFuture = null
     }
 
     fun release() {
@@ -563,5 +708,21 @@ class YouFaaPlayerController(
         progressTickerJob?.cancel()
         persistCurrentProgress()
         exoPlayer.removeListener(listener)
+        releaseMediaController()
+    }
+
+    companion object {
+        internal fun selectInitialQuality(video: Video, prefs: UserPreferences): StreamVariant? {
+            if (video.isLive && !video.hlsUrl.isNullOrBlank()) return null
+            if (video.videoStreams.isEmpty()) return null
+            val maxTargetHeight = listOfNotNull(
+                prefs.preferredQuality.maxHeight,
+                if (prefs.dataSaver) 480 else null,
+            ).minOrNull() ?: 720
+            val muxed = video.videoStreams.filter { !it.videoOnly }
+            val pool = if (muxed.isNotEmpty() && prefs.dataSaver) muxed else video.videoStreams
+            return pool.filter { it.height in 1..maxTargetHeight }.maxByOrNull { it.height }
+                ?: pool.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+        }
     }
 }

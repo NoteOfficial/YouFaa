@@ -229,4 +229,153 @@ class YouFaaMappersAndDtoTest {
         assertEquals(listOf("vidA1111111", "vidB2222222"), playlist.videos.map { it.id })
         assertEquals("""{"cursor":"abc%3D123","page":2}""", playlist.nextPageToken)
     }
+
+    @Test
+    fun `piped stream and playlist dtos handle boolean false for hls dash and nextpage`() {
+        val rawStreams = """
+            {
+              "title": "Boolean Fields Video",
+              "uploader": "Channel",
+              "uploaderUrl": "/channel/UC12345678",
+              "duration": 95,
+              "hls": false,
+              "dash": false,
+              "videoStreams": [
+                {"url": "https://cdn.example.com/720p.mp4", "quality": "720p", "height": 720, "videoOnly": false}
+              ]
+            }
+        """.trimIndent()
+        val streamsDto = json.decodeFromString<PipedStreamsResponseDto>(rawStreams)
+        assertNull(streamsDto.hls)
+        assertNull(streamsDto.dash)
+        val mapped = ResponseMappers.mapPipedStreamDetail("vidFalse1", streamsDto, "https://api.piped.private.coffee")
+        assertNotNull(mapped)
+        assertNull(mapped!!.hlsUrl)
+        assertNull(mapped.dashUrl)
+
+        val playlistRaw = """
+            {
+              "name": "No Nextpage Boolean",
+              "uploader": "Creator",
+              "relatedStreams": [
+                {"url": "/watch?v=vidC3333333", "title": "Item", "type": "stream", "duration": 100}
+              ],
+              "nextpage": false
+            }
+        """.trimIndent()
+        val playlistDto = json.decodeFromString<PipedPlaylistResponseDto>(playlistRaw)
+        assertNull(playlistDto.nextpage)
+    }
+
+    @Test
+    fun `invidious shortVideo type is tagged as short even when duration is zero`() {
+        val item = json.decodeFromString<com.tkofficial.youfaa.core.network.dto.InvidiousVideoItemDto>(
+            """
+            {
+              "type": "shortVideo",
+              "videoId": "shortId999",
+              "title": "Quick Clip",
+              "author": "Creator",
+              "authorId": "UC_SHORT",
+              "lengthSeconds": 0
+            }
+            """.trimIndent(),
+        )
+        val mapped = ResponseMappers.mapInvidiousVideoItem(item, "https://invidious.f5.si")
+        assertNotNull(mapped)
+        assertTrue(mapped!!.isShort)
+    }
+
+    @Test
+    fun `api error mapper distinguishes 401 auth, 403 endpoint disabled, and 400 invidious socket reset`() {
+        val authErr = ApiErrorMapper.mapHttpError(401, "https://private.test", "trending")
+        assertTrue(authErr is AppError.AuthRequired)
+        assertEquals(AppFailure.AuthRequired, ApiErrorMapper.toAppFailure(authErr))
+
+        val disabledErr = ApiErrorMapper.mapHttpError(
+            403,
+            "https://inv.nadeko.net",
+            "/api/v1/trending",
+            bodySnippet = """{"error":"Endpoint disabled"}""",
+        )
+        assertTrue(disabledErr is AppError.UnsupportedEndpoint)
+
+        val generic403Feed = ApiErrorMapper.mapHttpError(
+            403,
+            "https://yt.chocolatemoo53.com",
+            "/api/v1/trending",
+            bodySnippet = """{"error":"Forbidden"}""",
+        )
+        assertTrue(generic403Feed is AppError.ProviderUnavailable)
+
+        val tcpReset = ApiErrorMapper.mapHttpError(
+            400,
+            "https://invidious.f5.si",
+            "/api/v1/search",
+            bodySnippet = """{"error":"TCPSocket Connection reset by peer"}""",
+        )
+        assertTrue(tcpReset is AppError.ProviderUnavailable)
+    }
+
+    @Test
+    fun `discovery parses piped markdown without leading pipe and invidious array monitor safely`() {
+        val discovery = InstanceDiscoveryRepository(YouFaaHttpClient())
+        val noLeadingPipeMd = """
+            Name | API URL | Locations | CDN
+            --- | --- | --- | ---
+            Private Coffee | https://api.piped.private.coffee/ | AT | No
+            Example Mirror | https://pipedapi.example.net | US | Yes
+        """.trimIndent()
+        val pipedParsed = discovery.parsePipedMarkdown(noLeadingPipeMd)
+        assertEquals(2, pipedParsed.size)
+        assertEquals("https://api.piped.private.coffee", pipedParsed[0].baseUrl)
+        assertEquals("https://pipedapi.example.net", pipedParsed[1].baseUrl)
+
+        val emptyMonitorInvJson = """
+            [
+              ["inv.nadeko.net", {"type": "https", "api": true, "uri": "https://inv.nadeko.net", "region": "CL", "monitor": []}]
+            ]
+        """.trimIndent()
+        val invParsed = discovery.parseInvidiousInstancesJson(emptyMonitorInvJson)
+        assertEquals(1, invParsed.size)
+        assertEquals("https://inv.nadeko.net", invParsed[0].baseUrl)
+        assertEquals(InstanceHealthStatus.UNKNOWN, invParsed[0].healthStatus)
+    }
+
+    @Test
+    fun `mappers normalize proxy thumbnails for 11-char canonical video ids and deprioritize 3gpp`() {
+        val canonicalItem = json.decodeFromString<com.tkofficial.youfaa.core.network.dto.InvidiousVideoItemDto>(
+            """
+            {
+              "videoId": "dQw4w9WgXcQ",
+              "title": "Canonical Video",
+              "author": "Artist",
+              "authorId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+              "lengthSeconds": 212,
+              "videoThumbnails": [
+                {"url": "https://inv.nadeko.net/vi/dQw4w9WgXcQ/mqdefault.jpg", "width": 320, "height": 180}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val mappedCanonical = ResponseMappers.mapInvidiousVideoItem(canonicalItem, "https://inv.nadeko.net")!!
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", mappedCanonical.thumbnailUrl)
+
+        val streamsDto = json.decodeFromString<PipedStreamsResponseDto>(
+            """
+            {
+              "title": "Stream Filter Test",
+              "uploader": "Channel",
+              "duration": 180,
+              "videoStreams": [
+                {"url": "https://cdn.example.com/tiny.3gp", "quality": "144p", "height": 144, "mimeType": "video/3gpp", "videoOnly": false},
+                {"url": "https://cdn.example.com/720p.mp4", "quality": "720p", "height": 720, "mimeType": "video/mp4", "videoOnly": false}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val detail = ResponseMappers.mapPipedStreamDetail("dQw4w9WgXcQ", streamsDto, "https://api.piped.private.coffee")!!
+        assertEquals(1, detail.videoStreams.size)
+        assertEquals("720p", detail.videoStreams.first().qualityLabel)
+    }
 }

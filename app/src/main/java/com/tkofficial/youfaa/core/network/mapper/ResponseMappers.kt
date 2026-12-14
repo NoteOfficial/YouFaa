@@ -48,12 +48,23 @@ object ResponseMappers {
             (dto.url?.contains("/shorts/", ignoreCase = true) == true) ||
             (duration in 1L..60L && dto.isLive != true)
 
+        val highThumb = normalizeYouTubeThumbnail(
+            UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnail, instanceBaseUrl),
+            videoId,
+            highQuality = true,
+        )
+        val lowThumb = normalizeYouTubeThumbnail(
+            UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnail, instanceBaseUrl),
+            videoId,
+            highQuality = false,
+        )
+
         return Video(
             id = videoId,
             title = title,
             description = dto.shortDescription ?: dto.description,
-            thumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnail, instanceBaseUrl),
-            lowResThumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnail, instanceBaseUrl),
+            thumbnailUrl = highThumb,
+            lowResThumbnailUrl = lowThumb ?: highThumb,
             channelId = UrlValidator.extractChannelId(dto.uploaderUrl).orEmpty(),
             channelName = dto.uploaderName?.trim().orEmpty(),
             channelAvatarUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.uploaderAvatar, instanceBaseUrl),
@@ -82,9 +93,12 @@ object ResponseMappers {
         val hlsUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.hls, instanceBaseUrl)
         val dashUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.dash, instanceBaseUrl)
 
-        val videoStreams = dto.videoStreams.orEmpty().mapNotNull { stream ->
+        val rawVideoStreams = dto.videoStreams.orEmpty().mapNotNull { stream ->
             val streamUrl = UrlValidator.resolveRelativeOrHttpsUrl(stream.url, instanceBaseUrl) ?: return@mapNotNull null
             val parsedHeight = stream.height ?: parseHeightFromLabel(stream.quality)
+            val mime = stream.mimeType ?: "video/mp4"
+            val isHlsStream = mime.contains("mpegurl", ignoreCase = true) || streamUrl.contains(".m3u8", ignoreCase = true)
+            val isDashStream = mime.contains("dash+xml", ignoreCase = true) || streamUrl.contains(".mpd", ignoreCase = true)
             StreamVariant(
                 url = streamUrl,
                 qualityLabel = stream.quality?.takeIf { it.isNotBlank() }
@@ -92,12 +106,23 @@ object ResponseMappers {
                 height = parsedHeight,
                 width = stream.width ?: 0,
                 fps = stream.fps ?: 0,
-                mimeType = stream.mimeType ?: "video/mp4",
+                mimeType = mime,
                 codec = stream.codec,
                 bitrate = stream.bitrate ?: 0L,
                 videoOnly = stream.videoOnly == true,
+                isHls = isHlsStream,
+                isDash = isDashStream,
             )
-        }.sortedWith(compareByDescending<StreamVariant> { !it.videoOnly }.thenByDescending { it.height }.thenByDescending { it.bitrate })
+        }
+        val videoStreams = rawVideoStreams
+            .filterNot { it.mimeType.contains("3gpp", ignoreCase = true) }
+            .ifEmpty { rawVideoStreams }
+            .sortedWith(
+                compareByDescending<StreamVariant> { !it.videoOnly && it.height > 0 }
+                    .thenByDescending { it.height > 0 }
+                    .thenByDescending { it.height }
+                    .thenByDescending { it.bitrate },
+            )
 
         val audioStreams = dto.audioStreams.orEmpty().mapNotNull { audio ->
             val audioUrl = UrlValidator.resolveRelativeOrHttpsUrl(audio.url, instanceBaseUrl) ?: return@mapNotNull null
@@ -128,12 +153,23 @@ object ResponseMappers {
         val duration = (dto.duration ?: 0L).coerceAtLeast(0L)
         val isLive = dto.livestream == true
 
+        val detailHighThumb = normalizeYouTubeThumbnail(
+            UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnailUrl, instanceBaseUrl),
+            validId,
+            highQuality = true,
+        )
+        val detailLowThumb = normalizeYouTubeThumbnail(
+            UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnailUrl, instanceBaseUrl),
+            validId,
+            highQuality = false,
+        )
+
         return Video(
             id = validId,
             title = title,
             description = dto.description,
-            thumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnailUrl, instanceBaseUrl),
-            lowResThumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.thumbnailUrl, instanceBaseUrl),
+            thumbnailUrl = detailHighThumb,
+            lowResThumbnailUrl = detailLowThumb ?: detailHighThumb,
             channelId = UrlValidator.extractChannelId(dto.uploaderUrl).orEmpty(),
             channelName = dto.uploader?.trim().orEmpty(),
             channelAvatarUrl = UrlValidator.resolveRelativeOrHttpsUrl(dto.uploaderAvatar, instanceBaseUrl),
@@ -188,21 +224,7 @@ object ResponseMappers {
                 }
 
                 itemType == "playlist" || item.url?.contains("list=", ignoreCase = true) == true -> {
-                    val plId = UrlValidator.extractPlaylistId(item.url)
-                    val plTitle = item.name?.trim().orEmpty().ifBlank { item.title?.trim().orEmpty() }
-                    if (plId != null && plTitle.isNotBlank()) {
-                        playlists.add(
-                            Playlist(
-                                id = plId,
-                                title = plTitle,
-                                thumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(item.thumbnail, instanceBaseUrl),
-                                authorName = item.uploaderName,
-                                authorId = UrlValidator.extractChannelId(item.uploaderUrl),
-                                videoCount = item.videos,
-                                provider = ApiProviderType.PIPED,
-                            ),
-                        )
-                    }
+                    mapPipedPlaylistItem(item, instanceBaseUrl)?.let(playlists::add)
                 }
 
                 else -> {
@@ -323,6 +345,25 @@ object ResponseMappers {
         )
     }
 
+    fun mapPipedPlaylistItem(
+        item: PipedStreamItemDto,
+        instanceBaseUrl: String?,
+    ): Playlist? {
+        val plId = UrlValidator.extractPlaylistId(item.url) ?: return null
+        val plTitle = item.name?.trim().orEmpty().ifBlank { item.title?.trim().orEmpty() }
+        if (plTitle.isBlank()) return null
+        return Playlist(
+            id = plId,
+            title = plTitle,
+            thumbnailUrl = UrlValidator.resolveRelativeOrHttpsUrl(item.thumbnail, instanceBaseUrl),
+            authorName = item.uploaderName,
+            authorId = UrlValidator.extractChannelId(item.uploaderUrl),
+            videoCount = item.videos,
+            provider = ApiProviderType.PIPED,
+            isLocal = false,
+        )
+    }
+
     // --- Invidious Mappers ---
 
     fun mapInvidiousVideoItem(
@@ -333,12 +374,16 @@ object ResponseMappers {
         val title = dto.title?.trim().orEmpty().ifBlank { dto.name?.trim().orEmpty() }
         if (title.isBlank()) return null
 
-        val (highThumb, lowThumb) = pickInvidiousThumbnails(dto.videoThumbnails, instanceBaseUrl)
+        val (rawHighThumb, rawLowThumb) = pickInvidiousThumbnails(dto.videoThumbnails, instanceBaseUrl)
+        val highThumb = normalizeYouTubeThumbnail(rawHighThumb, videoId, highQuality = true)
+        val lowThumb = normalizeYouTubeThumbnail(rawLowThumb ?: rawHighThumb, videoId, highQuality = false)
         val avatarUrl = pickBestAuthorThumbnail(dto.authorThumbnails, instanceBaseUrl)
         val duration = (dto.lengthSeconds ?: 0L).coerceAtLeast(0L)
         val isLive = dto.liveNow == true
         val isShort = dto.isShort == true ||
             dto.type.equals("short", ignoreCase = true) ||
+            dto.type.equals("shortVideo", ignoreCase = true) ||
+            dto.type.equals("shorts", ignoreCase = true) ||
             (!isLive && duration in 1L..60L)
 
         return Video(
@@ -373,20 +418,25 @@ object ResponseMappers {
         val title = dto.title?.trim().orEmpty()
         if (title.isBlank()) return null
 
-        val (highThumb, lowThumb) = pickInvidiousThumbnails(dto.videoThumbnails, instanceBaseUrl)
+        val (rawHighThumb, rawLowThumb) = pickInvidiousThumbnails(dto.videoThumbnails, instanceBaseUrl)
+        val highThumb = normalizeYouTubeThumbnail(rawHighThumb, validId, highQuality = true)
+        val lowThumb = normalizeYouTubeThumbnail(rawLowThumb ?: rawHighThumb, validId, highQuality = false)
         val avatarUrl = pickBestAuthorThumbnail(dto.authorThumbnails, instanceBaseUrl)
 
         val progressiveVariants = dto.formatStreams.orEmpty().mapNotNull { fmt ->
             val streamUrl = UrlValidator.resolveRelativeOrHttpsUrl(fmt.url, instanceBaseUrl) ?: return@mapNotNull null
             val height = parseHeightFromLabel(fmt.qualityLabel ?: fmt.resolution ?: fmt.quality)
+            val mime = fmt.type?.substringBefore(';')?.trim() ?: "video/mp4"
             StreamVariant(
                 url = streamUrl,
                 qualityLabel = fmt.qualityLabel?.takeIf { it.isNotBlank() }
                     ?: fmt.resolution?.takeIf { it.isNotBlank() }
                     ?: if (height > 0) "${height}p" else "Auto",
                 height = height,
-                mimeType = fmt.type?.substringBefore(';')?.trim() ?: "video/mp4",
+                mimeType = mime,
                 videoOnly = false,
+                isHls = mime.contains("mpegurl", ignoreCase = true) || streamUrl.contains(".m3u8", ignoreCase = true),
+                isDash = mime.contains("dash+xml", ignoreCase = true) || streamUrl.contains(".mpd", ignoreCase = true),
             )
         }
 
@@ -430,8 +480,16 @@ object ResponseMappers {
             }
         }
 
-        val combinedVideos = (progressiveVariants + adaptiveVideos)
-            .sortedWith(compareByDescending<StreamVariant> { !it.videoOnly }.thenByDescending { it.height }.thenByDescending { it.bitrate })
+        val rawCombined = progressiveVariants + adaptiveVideos
+        val combinedVideos = rawCombined
+            .filterNot { it.mimeType.contains("3gpp", ignoreCase = true) }
+            .ifEmpty { rawCombined }
+            .sortedWith(
+                compareByDescending<StreamVariant> { !it.videoOnly && it.height > 0 }
+                    .thenByDescending { it.height > 0 }
+                    .thenByDescending { it.height }
+                    .thenByDescending { it.bitrate },
+            )
 
         val captions = mapInvidiousCaptions(dto.captions.orEmpty(), instanceBaseUrl)
         val related = dto.recommendedVideos.orEmpty().mapNotNull { mapInvidiousVideoItem(it, instanceBaseUrl) }
@@ -687,6 +745,28 @@ object ResponseMappers {
         return thumbs.orEmpty()
             .sortedByDescending { it.width ?: 0 }
             .firstNotNullOfOrNull { UrlValidator.resolveRelativeOrHttpsUrl(it.url, instanceBaseUrl) }
+    }
+
+    private val canonicalYouTubeIdRegex = Regex("^[A-Za-z0-9_-]{11}$")
+
+    internal fun normalizeYouTubeThumbnail(
+        resolvedUrl: String?,
+        videoId: String,
+        highQuality: Boolean,
+    ): String? {
+        if (!canonicalYouTubeIdRegex.matches(videoId)) return resolvedUrl
+        val preferredVariant = if (highQuality) "hqdefault.jpg" else "mqdefault.jpg"
+        if (resolvedUrl.isNullOrBlank()) {
+            return "https://i.ytimg.com/vi/$videoId/$preferredVariant"
+        }
+        val lower = resolvedUrl.lowercase(Locale.US)
+        if (lower.contains("ytimg.com")) return resolvedUrl
+        if (resolvedUrl.contains("/vi/$videoId/", ignoreCase = true) ||
+            resolvedUrl.contains("/vi_webp/$videoId/", ignoreCase = true)
+        ) {
+            return "https://i.ytimg.com/vi/$videoId/$preferredVariant"
+        }
+        return resolvedUrl
     }
 
     private fun parseHeightFromLabel(label: String?): Int {

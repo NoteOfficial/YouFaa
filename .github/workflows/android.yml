@@ -59,14 +59,21 @@ jobs:
       - name: Run Android Lint (Debug)
         run: ./gradlew :app:lintDebug --no-daemon
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build Debug APK & AAB
+        run: ./gradlew :app:assembleDebug :app:bundleDebug --no-daemon
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: youfaa-v1.6.8-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Debug AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: youfaa-v1.6.8-debug-aab
+          path: app/build/outputs/bundle/debug/app-debug.aab
           if-no-files-found: error
 
       - name: Upload Test & Lint reports
@@ -79,7 +86,7 @@ jobs:
             app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
 
-      - name: Build Signed Release APK (when keystore secrets are configured)
+      - name: Build Signed Release APK & AAB (when keystore secrets are configured)
         id: release_build
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -89,10 +96,10 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            ./gradlew :app:assembleRelease --no-daemon
+            ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
             echo "built=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Release signing secrets not configured; skipping Release APK build."
+            echo "Release signing secrets not configured; skipping Release build."
             echo "built=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -102,4 +109,12 @@ jobs:
         with:
           name: youfaa-v1.6.8-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload Signed Release AAB artifact
+        if: steps.release_build.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: youfaa-v1.6.8-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error

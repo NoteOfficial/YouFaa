@@ -236,6 +236,7 @@ class YouFaaDownloadsAndAnimationsTest {
         assertTrue(File(savedPath).exists())
         assertEquals(payloadBytes.size.toLong(), File(savedPath).length())
         assertFalse(File(completed.tempFilePath!!).exists())
+        assertFalse(repo.downloadSpeedsBytesPerSec.value.containsKey(entity.downloadId))
 
         // Delete removes both published file and database entry
         repo.deleteDownload(entity.downloadId)

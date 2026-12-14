@@ -2,6 +2,7 @@ package com.tkofficial.youfaa.feature.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.text.format.Formatter
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -271,6 +272,8 @@ fun VideoPlayerOverlay(
     val downloadEligibility = remember(video) { eligibilityChecker.evaluate(video) }
     val videoDownloads by (downloadRepository?.observeForVideo(video.id) ?: flowOf(emptyList()))
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloadSpeeds by (downloadRepository?.downloadSpeedsBytesPerSec ?: flowOf(emptyMap()))
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
     val activeDownload = videoDownloads.firstOrNull {
         it.status == DownloadStatus.DOWNLOADING.name || it.status == DownloadStatus.QUEUED.name
     }
@@ -688,7 +691,7 @@ fun VideoPlayerOverlay(
                                     video.viewsText,
                                     likesLabel,
                                     video.publishedText,
-                                    "${video.provider.displayName}${state.selectedQuality?.let { " · ${it.qualityLabel}" } ?: ""}",
+                                    state.selectedQuality?.qualityLabel,
                                 )
                                 if (meta.isNotEmpty()) {
                                     Text(
@@ -864,11 +867,30 @@ fun VideoPlayerOverlay(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = colors.textPrimary,
                                             )
+                                            val speedBps = downloadSpeeds[activeDownload.downloadId]?.takeIf {
+                                                activeDownload.status == DownloadStatus.DOWNLOADING.name && it > 0L
+                                            }
                                             Text(
-                                                text = if (activeDownload.totalBytes > 0L) {
-                                                    "${activeDownload.bytesDownloaded / 1024} KB / ${activeDownload.totalBytes / 1024} KB"
-                                                } else {
-                                                    stringResource(R.string.download_progress_unknown)
+                                                text = when {
+                                                    activeDownload.totalBytes > 0L && speedBps != null ->
+                                                        stringResource(
+                                                            R.string.download_progress_bytes_speed,
+                                                            Formatter.formatShortFileSize(context, activeDownload.bytesDownloaded),
+                                                            Formatter.formatShortFileSize(context, activeDownload.totalBytes),
+                                                            Formatter.formatShortFileSize(context, speedBps),
+                                                        )
+                                                    activeDownload.totalBytes > 0L ->
+                                                        stringResource(
+                                                            R.string.download_progress_bytes,
+                                                            Formatter.formatShortFileSize(context, activeDownload.bytesDownloaded),
+                                                            Formatter.formatShortFileSize(context, activeDownload.totalBytes),
+                                                        )
+                                                    speedBps != null ->
+                                                        stringResource(
+                                                            R.string.download_progress_unknown_speed,
+                                                            Formatter.formatShortFileSize(context, speedBps),
+                                                        )
+                                                    else -> stringResource(R.string.download_progress_unknown)
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.textSecondary,

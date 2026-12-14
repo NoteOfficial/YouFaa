@@ -49,6 +49,23 @@ enum class AppLanguage(
     }
 }
 
+enum class PreferredVideoQuality(
+    val storageKey: String,
+    val maxHeight: Int?,
+    @StringRes val labelRes: Int,
+) {
+    AUTO("auto", null, R.string.quality_pref_auto),
+    P1080("1080p", 1080, R.string.quality_pref_1080p),
+    P720("720p", 720, R.string.quality_pref_720p),
+    P480("480p", 480, R.string.quality_pref_480p),
+    P360("360p", 360, R.string.quality_pref_360p);
+
+    companion object {
+        fun fromStorageKey(key: String?): PreferredVideoQuality =
+            entries.firstOrNull { it.storageKey == key } ?: AUTO
+    }
+}
+
 data class UserPreferences(
     val themeId: AppThemeId = AppThemeId.OBSIDIAN_RED,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -61,6 +78,7 @@ data class UserPreferences(
     val regionCode: String = "US",
     val autoplayNext: Boolean = true,
     val dataSaver: Boolean = false,
+    val preferredQuality: PreferredVideoQuality = PreferredVideoQuality.AUTO,
     val backgroundAudioEnabled: Boolean = true,
     val audioOnlyMode: Boolean = false,
 )

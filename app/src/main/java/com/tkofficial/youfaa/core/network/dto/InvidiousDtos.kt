@@ -243,3 +243,9 @@ data class InvidiousResolveUrlDto(
     val playlistId: String? = null,
     val pageUrl: String? = null,
 )
+
+@Serializable
+data class InvidiousHashtagResponseDto(
+    val results: List<InvidiousVideoItemDto>? = null,
+    val videos: List<InvidiousVideoItemDto>? = null,
+)

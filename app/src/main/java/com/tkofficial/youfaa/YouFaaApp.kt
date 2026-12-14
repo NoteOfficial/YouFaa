@@ -426,6 +426,27 @@ fun YouFaaApp(
                                         onOpenApiSettings = { navController.navigate(YouFaaRoute.ApiSettings) },
                                         onToggleReduceMotion = mainViewModel::setReduceMotion,
                                         onSupportNotice = { target -> mainViewModel.showToast(target) },
+                                        localLibraryRepository = container.localLibraryRepository,
+                                        downloadRepository = container.downloadRepository,
+                                        onOpenVideo = ::openVideo,
+                                        onPlayLocalDownload = { entity ->
+                                            val savedUri = entity.savedUriString
+                                            if (!savedUri.isNullOrBlank()) {
+                                                playerController.openLocalMediaFile(
+                                                    video = Video(
+                                                        id = entity.videoId,
+                                                        title = entity.title,
+                                                        channelId = entity.channelId,
+                                                        channelName = entity.channelName,
+                                                        thumbnailUrl = entity.thumbnailUrl,
+                                                        durationSeconds = entity.durationSeconds,
+                                                    ),
+                                                    localUriString = savedUri,
+                                                    isAudioFile = entity.isAudioOnly,
+                                                )
+                                            }
+                                        },
+                                        onOpenLibrary = { navigateToTab(TopLevelDestination.LIBRARY) },
                                     )
                                 }
 
@@ -530,6 +551,7 @@ fun YouFaaApp(
                                         onSetAutoFailover = mainViewModel::setAutoFailover,
                                         onSetAutoplayNext = mainViewModel::setAutoplayNext,
                                         onSetDataSaver = mainViewModel::setDataSaver,
+                                        onSelectPreferredQuality = mainViewModel::setPreferredQuality,
                                         onSetBackgroundAudio = mainViewModel::setBackgroundAudioEnabled,
                                         onSetAudioOnlyMode = { enabled ->
                                             mainViewModel.setAudioOnlyMode(enabled)
@@ -539,6 +561,7 @@ fun YouFaaApp(
                                         onRefreshAndProbe = mainViewModel::refreshAndProbeInstances,
                                         onClearCache = { mainViewModel.clearApiCache(cacheClearedLabel) },
                                         onRefreshCacheCount = mainViewModel::refreshCacheCount,
+                                        onShowMessage = { msg -> mainViewModel.showToast(msg) },
                                     )
                                 }
                             }

@@ -1,6 +1,6 @@
 # Permissions & Privacy Declaration — YouFaa v1.6.8
 
-YouFaa requests only the minimal normal/install-time permissions strictly required for HTTPS API networking and Media3 background audio playback.
+YouFaa requests only the minimal normal/install-time permissions strictly required for HTTPS API networking and Media3 background audio playback, plus runtime `POST_NOTIFICATIONS` on Android 13+. (Full detailed audit is also available in `PERMISSIONS_REPORT.md`.)
 
 ---
 
@@ -18,8 +18,8 @@ YouFaa requests only the minimal normal/install-time permissions strictly requir
 ---
 
 ## Permissions Intentionally NOT Requested
-- **Zero Broad Storage Permissions:** No `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, or `READ_MEDIA_VIDEO`. Completed downloads are saved via `MediaStore.Downloads` (`Downloads/YouFaa`, API 29+), app-scoped external `Downloads/YouFaa` (API 24–28), or the Android Storage Access Framework (`CreateDocument`).
-- **Zero Unneeded Hardware/Identity Permissions:** No Camera, Microphone, Location, Contacts, Phone, Calendar, or Bluetooth scanning permissions.
+- **Zero Broad Storage Permissions:** No `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, or `READ_MEDIA_VIDEO`. Completed downloads are saved via `MediaStore.Downloads` (`Downloads/YouFaa`, API 29+), app-scoped external `Downloads/YouFaa` (API 24–28), or the Android Storage Access Framework (`CreateDocument`).
+- **Zero Unneeded Hardware/Identity Permissions:** No Camera, Microphone, Location, Contacts, Phone, Calendar, Advertising ID, or Bluetooth scanning permissions.
 - **Zero Cleartext Traffic:** `android:usesCleartextTraffic="false"` is enforced in `AndroidManifest.xml` and verified in `UrlValidator` / `YouFaaHttpClient`.
 - **Zero Analytics, Ads, or Tracking SDKs:** No telemetry, advertising IDs, or remote crash reporting SDKs are included.
 

@@ -33,6 +33,7 @@ class UnifiedVideoRepository(
     private val invidiousService: InvidiousApiService,
     private val router: ProviderRouter,
     private val cache: RequestCache,
+    private val innertubeExtractor: InnertubeFallbackExtractor? = null,
 ) {
     suspend fun getTrending(
         prefs: UserPreferences,
@@ -184,7 +185,7 @@ class UnifiedVideoRepository(
             ?: return ApiResult.Failure(AppError.InvalidRequest("Invalid video ID"))
 
         // Stream URLs expire; never serve stale stream URLs from permanent cache.
-        return router.execute(
+        val routerResult = router.execute(
             preferredProvider = requiredProvider ?: prefs.preferredProvider,
             manualInstanceUrl = prefs.manualInstanceUrl,
             autoFailover = prefs.autoFailover,
@@ -221,6 +222,36 @@ class UnifiedVideoRepository(
                 }
             }
         }
+
+        if (routerResult is ApiResult.Success) return routerResult
+
+        val canUseDirectFallback = innertubeExtractor != null &&
+            prefs.autoFailover &&
+            prefs.manualInstanceUrl == null &&
+            requiredProvider == null &&
+            routerResult is ApiResult.Failure &&
+            routerResult.error !is AppError.NoNetwork &&
+            routerResult.error !is AppError.ContentNotFound &&
+            routerResult.error !is AppError.InvalidRequest
+
+        if (canUseDirectFallback) {
+            val directResult = innertubeExtractor.fetchVideoDetail(validId)
+            if (directResult is ApiResult.Success) return directResult
+        }
+
+        return routerResult
+    }
+
+    suspend fun getDirectFallbackVideo(
+        prefs: UserPreferences,
+        videoId: String,
+    ): ApiResult<Video> {
+        val extractor = innertubeExtractor
+            ?: return ApiResult.Failure(AppError.ProviderUnavailable())
+        if (!prefs.autoFailover || prefs.manualInstanceUrl != null) {
+            return ApiResult.Failure(AppError.ProviderUnavailable())
+        }
+        return extractor.fetchVideoDetail(videoId)
     }
 
     suspend fun getAlternativeProviderVideo(
@@ -543,6 +574,33 @@ class UnifiedVideoRepository(
 
                         else -> ApiResult.Failure(AppError.UnsupportedEndpoint(tab.name))
                     }
+                }
+            }
+        }
+    }
+
+    suspend fun getChannelPlaylistsTab(
+        prefs: UserPreferences,
+        channel: Channel,
+        pinnedInstanceUrl: String?,
+    ): ApiResult<List<Playlist>> {
+        val token = channel.pipedTabTokens[ChannelTabType.PLAYLISTS]
+            ?: return ApiResult.Failure(AppError.UnsupportedEndpoint("channels/tabs/playlists"))
+        return router.execute(
+            preferredProvider = ApiProviderType.PIPED,
+            manualInstanceUrl = prefs.manualInstanceUrl,
+            autoFailover = prefs.autoFailover,
+            requiredProvider = ApiProviderType.PIPED,
+            pinnedInstanceUrl = pinnedInstanceUrl,
+            endpointName = "channel/${channel.id}/playlists",
+        ) { instance ->
+            when (val res = pipedService.getChannelTab(instance.baseUrl, token)) {
+                is ApiResult.Failure -> res
+                is ApiResult.Success -> {
+                    val playlists = res.data.content.orEmpty()
+                        .mapNotNull { ResponseMappers.mapPipedPlaylistItem(it, instance.baseUrl) }
+                        .distinctBy { it.id }
+                    ApiResult.Success(playlists, ApiProviderType.PIPED, instance.baseUrl)
                 }
             }
         }

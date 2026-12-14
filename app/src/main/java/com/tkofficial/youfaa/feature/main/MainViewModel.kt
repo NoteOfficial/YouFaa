@@ -6,11 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.tkofficial.youfaa.core.model.ApiProviderType
 import com.tkofficial.youfaa.core.model.AppLanguage
 import com.tkofficial.youfaa.core.model.AppThemeId
+import com.tkofficial.youfaa.core.model.PreferredVideoQuality
 import com.tkofficial.youfaa.core.model.ProviderInstance
 import com.tkofficial.youfaa.core.model.ThemeMode
 import com.tkofficial.youfaa.core.model.UserPreferences
 import com.tkofficial.youfaa.core.network.ApiInstanceRepository
 import com.tkofficial.youfaa.core.network.UnifiedVideoRepository
+import com.tkofficial.youfaa.core.network.UrlValidator
 import com.tkofficial.youfaa.core.preferences.UserPreferencesRepository
 import com.tkofficial.youfaa.core.ui.components.SoftToastMessage
 import java.util.concurrent.atomic.AtomicLong
@@ -32,8 +34,8 @@ class MainViewModel(
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = UserPreferences(),
+            started = SharingStarted.Eagerly,
+            initialValue = preferencesRepository.currentSnapshot(),
         )
 
     val instances: StateFlow<List<ProviderInstance>> =
@@ -110,6 +112,16 @@ class MainViewModel(
 
     fun setDataSaver(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setDataSaver(enabled) }
+    }
+
+    fun setPreferredQuality(quality: PreferredVideoQuality) {
+        viewModelScope.launch { preferencesRepository.setPreferredQuality(quality) }
+    }
+
+    fun applyCustomInstanceUrl(rawUrl: String): String? {
+        val normalized = UrlValidator.normalizeHttpsBaseUrl(rawUrl) ?: return null
+        viewModelScope.launch { preferencesRepository.setManualInstanceUrl(normalized) }
+        return normalized
     }
 
     fun setBackgroundAudioEnabled(enabled: Boolean) {

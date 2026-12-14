@@ -110,6 +110,8 @@ fun LibraryScreen(
     val subscriptions by localLibraryRepository.localSubscriptions.collectAsStateWithLifecycle(initialValue = emptyList())
     val downloads by (downloadRepository?.downloads ?: flowOf(emptyList()))
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloadSpeeds by (downloadRepository?.downloadSpeedsBytesPerSec ?: flowOf(emptyMap()))
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
 
     var pendingExportItem by remember { mutableStateOf<DownloadEntity?>(null) }
     val exportSuccessMsg = stringResource(R.string.download_export_success)
@@ -528,17 +530,32 @@ fun LibraryScreen(
                                                     else -> colors.primary
                                                 },
                                             )
+                                            val speedBps = downloadSpeeds[item.downloadId]?.takeIf {
+                                                status == DownloadStatus.DOWNLOADING && it > 0L
+                                            }
                                             val bytesText = when {
                                                 status == DownloadStatus.COMPLETED && item.bytesDownloaded > 0L ->
                                                     stringResource(
                                                         R.string.download_size_approx,
                                                         Formatter.formatShortFileSize(context, item.bytesDownloaded),
                                                     )
+                                                item.totalBytes > 0L && speedBps != null ->
+                                                    stringResource(
+                                                        R.string.download_progress_bytes_speed,
+                                                        Formatter.formatShortFileSize(context, item.bytesDownloaded),
+                                                        Formatter.formatShortFileSize(context, item.totalBytes),
+                                                        Formatter.formatShortFileSize(context, speedBps),
+                                                    )
                                                 item.totalBytes > 0L ->
                                                     stringResource(
                                                         R.string.download_progress_bytes,
                                                         Formatter.formatShortFileSize(context, item.bytesDownloaded),
                                                         Formatter.formatShortFileSize(context, item.totalBytes),
+                                                    )
+                                                status == DownloadStatus.DOWNLOADING && speedBps != null ->
+                                                    stringResource(
+                                                        R.string.download_progress_unknown_speed,
+                                                        Formatter.formatShortFileSize(context, speedBps),
                                                     )
                                                 status == DownloadStatus.DOWNLOADING ->
                                                     stringResource(R.string.download_progress_unknown)

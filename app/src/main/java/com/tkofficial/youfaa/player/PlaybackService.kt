@@ -1,17 +1,23 @@
 package com.tkofficial.youfaa.player
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.tkofficial.youfaa.core.network.YouFaaHttpClient
 
 @OptIn(UnstableApi::class)
 object YouFaaExoPlayerStore {
@@ -21,11 +27,7 @@ object YouFaaExoPlayerStore {
     fun getOrCreate(context: Context): ExoPlayer {
         player?.let { return it }
         val appContext = context.applicationContext
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("YouFaa/1.6.8 (Android; TK OFFICIAL)")
-            .setAllowCrossProtocolRedirects(false)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+        val httpFactory = getHttpDataSourceFactory()
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -43,10 +45,10 @@ object YouFaaExoPlayerStore {
 
     fun getHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
         return DefaultHttpDataSource.Factory()
-            .setUserAgent("YouFaa/1.6.8 (Android; TK OFFICIAL)")
-            .setAllowCrossProtocolRedirects(false)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setUserAgent(YouFaaHttpClient.MOBILE_CHROME_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(18_000)
     }
 
     fun release() {
@@ -55,12 +57,20 @@ object YouFaaExoPlayerStore {
     }
 }
 
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
+        ensurePlaybackNotificationChannel()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(PLAYBACK_CHANNEL_ID)
+                .build(),
+        )
+
         val exoPlayer = YouFaaExoPlayerStore.getOrCreate(this)
         val launchIntent = Intent(this, com.example.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -82,7 +92,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        if (player == null ||
+            !player.playWhenReady ||
+            player.playbackState == Player.STATE_ENDED ||
+            player.mediaItemCount == 0
+        ) {
             stopSelf()
         }
     }
@@ -92,11 +106,29 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
-        YouFaaExoPlayerStore.release()
         super.onDestroy()
     }
 
+    private fun ensurePlaybackNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(PLAYBACK_CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    PLAYBACK_CHANNEL_ID,
+                    "Playback",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Background media playback controls"
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+    }
+
     companion object {
+        const val PLAYBACK_CHANNEL_ID = "youfaa_playback_channel"
+
         fun stopService(context: Context) {
             runCatching {
                 context.stopService(Intent(context, PlaybackService::class.java))

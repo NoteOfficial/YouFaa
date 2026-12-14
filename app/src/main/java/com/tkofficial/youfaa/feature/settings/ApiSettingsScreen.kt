@@ -31,10 +31,14 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +52,9 @@ import com.tkofficial.youfaa.core.designsystem.LocalYouFaaDimens
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaMotion
 import com.tkofficial.youfaa.core.model.ApiProviderType
 import com.tkofficial.youfaa.core.model.InstanceHealthStatus
+import com.tkofficial.youfaa.core.model.PreferredVideoQuality
 import com.tkofficial.youfaa.core.model.ProviderInstance
+import com.tkofficial.youfaa.core.network.UrlValidator
 import com.tkofficial.youfaa.core.ui.components.PulsingRippleLoader
 import com.tkofficial.youfaa.core.ui.components.SoftButton
 import com.tkofficial.youfaa.core.ui.components.SoftButtonVariant
@@ -76,12 +82,14 @@ fun ApiSettingsScreen(
     onSetAutoFailover: (Boolean) -> Unit,
     onSetAutoplayNext: (Boolean) -> Unit,
     onSetDataSaver: (Boolean) -> Unit,
+    onSelectPreferredQuality: (PreferredVideoQuality) -> Unit = {},
     onSetBackgroundAudio: (Boolean) -> Unit = {},
     onSetAudioOnlyMode: (Boolean) -> Unit = {},
     onSelectRegion: (String) -> Unit,
     onRefreshAndProbe: () -> Unit,
     onClearCache: () -> Unit,
     onRefreshCacheCount: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalYouFaaColors.current
@@ -89,6 +97,11 @@ fun ApiSettingsScreen(
     val motion = LocalYouFaaMotion.current
     val prefs = LocalAppPreferences.current
     val context = LocalContext.current
+
+    var customUrlInput by remember(prefs.manualInstanceUrl) {
+        mutableStateOf(prefs.manualInstanceUrl.orEmpty())
+    }
+    var customUrlError by remember { mutableStateOf(false) }
 
     val regions = listOf("US", "GB", "IN", "BD", "CA", "DE", "JP", "BR")
 
@@ -274,6 +287,31 @@ fun ApiSettingsScreen(
                 }
             }
 
+            item(key = "api_preferred_quality") {
+                SoftCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(dimens.sm)) {
+                        Text(
+                            text = stringResource(R.string.api_preferred_quality),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(dimens.xs),
+                            verticalArrangement = Arrangement.spacedBy(dimens.xs),
+                        ) {
+                            PreferredVideoQuality.entries.forEach { quality ->
+                                ThemeChip(
+                                    label = stringResource(quality.labelRes),
+                                    selected = prefs.preferredQuality == quality,
+                                    onClick = { onSelectPreferredQuality(quality) },
+                                    modifier = Modifier.testTag("quality_pref_${quality.storageKey}"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "api_region") {
                 SoftCard {
                     Column(verticalArrangement = Arrangement.spacedBy(dimens.sm)) {
@@ -291,6 +329,80 @@ fun ApiSettingsScreen(
                                     label = code,
                                     selected = prefs.regionCode == code,
                                     onClick = { onSelectRegion(code) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "api_custom_instance") {
+                val savedMsg = stringResource(
+                    R.string.api_custom_instance_saved,
+                    UrlValidator.normalizeHttpsBaseUrl(customUrlInput).orEmpty(),
+                )
+                val resetMsg = stringResource(R.string.api_custom_instance_reset)
+                SoftCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(dimens.sm)) {
+                        Text(
+                            text = stringResource(R.string.api_custom_instance_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        OutlinedTextField(
+                            value = customUrlInput,
+                            onValueChange = {
+                                customUrlInput = it
+                                customUrlError = false
+                            },
+                            placeholder = { Text(stringResource(R.string.api_custom_instance_hint)) },
+                            isError = customUrlError,
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("api_custom_instance_input"),
+                        )
+                        if (customUrlError) {
+                            Text(
+                                text = stringResource(R.string.api_custom_instance_invalid),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(dimens.xs),
+                        ) {
+                            SoftButton(
+                                text = stringResource(R.string.action_apply),
+                                onClick = {
+                                    val normalized = UrlValidator.normalizeHttpsBaseUrl(customUrlInput)
+                                    if (normalized == null) {
+                                        customUrlError = true
+                                    } else {
+                                        customUrlError = false
+                                        customUrlInput = normalized
+                                        onSelectManualInstance(normalized)
+                                        onShowMessage(savedMsg)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("api_custom_instance_apply"),
+                            )
+                            if (prefs.manualInstanceUrl != null || customUrlInput.isNotBlank()) {
+                                SoftButton(
+                                    text = stringResource(R.string.action_clear),
+                                    variant = SoftButtonVariant.SECONDARY,
+                                    onClick = {
+                                        customUrlInput = ""
+                                        customUrlError = false
+                                        onSelectManualInstance(null)
+                                        onShowMessage(resetMsg)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("api_custom_instance_clear"),
                                 )
                             }
                         }
