@@ -170,10 +170,11 @@ fun YouScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(dimens.md),
                     ) {
+                        val heroLogoShape = RoundedCornerShape(22.dp)
                         Box(
                             modifier = Modifier
                                 .size(104.dp)
-                                .clip(CircleShape)
+                                .clip(heroLogoShape)
                                 .background(
                                     Brush.radialGradient(
                                         listOf(
@@ -185,18 +186,18 @@ fun YouScreen(
                                 .border(
                                     width = 2.dp,
                                     color = colors.primary.copy(alpha = 0.7f),
-                                    shape = CircleShape,
+                                    shape = heroLogoShape,
                                 )
                                 .padding(4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.tk_profile_logo),
+                                painter = painterResource(id = R.drawable.youfaa_brand_logo),
                                 contentDescription = stringResource(R.string.cd_profile_logo),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(CircleShape),
+                                    .clip(RoundedCornerShape(18.dp)),
                             )
                         }
 

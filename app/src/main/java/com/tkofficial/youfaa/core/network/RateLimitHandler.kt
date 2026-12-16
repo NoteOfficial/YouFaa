@@ -32,8 +32,8 @@ class RateLimitHandler(
         cooldownUntilEpochMs.clear()
     }
 
-    fun computeBackoffMs(attempt: Int, baseDelayMs: Long = 350L, maxDelayMs: Long = 3500L): Long {
-        val exp = baseDelayMs * (1L shl attempt.coerceIn(0, 5))
+    fun computeBackoffMs(attempt: Int, baseDelayMs: Long = 100L, maxDelayMs: Long = 600L): Long {
+        val exp = baseDelayMs * (1L shl attempt.coerceIn(0, 4))
         val capped = min(exp, maxDelayMs)
         val jitter = Random.nextLong(0L, (capped / 3L).coerceAtLeast(1L))
         return capped + jitter

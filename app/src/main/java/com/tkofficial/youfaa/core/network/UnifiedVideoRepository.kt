@@ -21,6 +21,7 @@ import com.tkofficial.youfaa.core.network.service.PipedApiService
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 data class RoutedPage<T>(
     val payload: T,
@@ -34,6 +35,7 @@ class UnifiedVideoRepository(
     private val router: ProviderRouter,
     private val cache: RequestCache,
     private val innertubeExtractor: InnertubeFallbackExtractor? = null,
+    private val httpClient: YouFaaHttpClient? = null,
 ) {
     suspend fun getTrending(
         prefs: UserPreferences,
@@ -199,7 +201,7 @@ class UnifiedVideoRepository(
                         is ApiResult.Success -> {
                             val mapped = ResponseMappers.mapPipedStreamDetail(validId, res.data, instance.baseUrl)
                             if (mapped != null && mapped.hasPlayableMedia) {
-                                ApiResult.Success(mapped, ApiProviderType.PIPED, instance.baseUrl)
+                                validateManifestOnlyDetail(mapped, ApiProviderType.PIPED, instance.baseUrl)
                             } else {
                                 ApiResult.Failure(AppError.InvalidResponse("No playable stream URLs returned"))
                             }
@@ -213,7 +215,7 @@ class UnifiedVideoRepository(
                         is ApiResult.Success -> {
                             val mapped = ResponseMappers.mapInvidiousVideoDetail(validId, res.data, instance.baseUrl)
                             if (mapped != null && mapped.hasPlayableMedia) {
-                                ApiResult.Success(mapped, ApiProviderType.INVIDIOUS, instance.baseUrl)
+                                validateManifestOnlyDetail(mapped, ApiProviderType.INVIDIOUS, instance.baseUrl)
                             } else {
                                 ApiResult.Failure(AppError.InvalidResponse("No playable stream URLs returned"))
                             }
@@ -240,6 +242,40 @@ class UnifiedVideoRepository(
         }
 
         return routerResult
+    }
+
+    private suspend fun validateManifestOnlyDetail(
+        video: Video,
+        provider: ApiProviderType,
+        instanceUrl: String,
+    ): ApiResult<Video> {
+        if (video.videoStreams.isNotEmpty() || httpClient == null) {
+            return ApiResult.Success(video, provider, instanceUrl)
+        }
+        val hls = video.hlsUrl?.takeIf { it.isNotBlank() }
+        val dash = video.dashUrl?.takeIf { it.isNotBlank() }
+        val probeUrl = hls ?: dash
+            ?: return ApiResult.Failure(AppError.InvalidResponse("No playable stream URLs returned"))
+        val httpUrl = runCatching { probeUrl.toHttpUrl() }.getOrNull()
+            ?: return ApiResult.Failure(AppError.ProviderUnavailable(instanceUrl))
+        return when (val probe = httpClient.getString(httpUrl, provider, instanceUrl, "manifest_probe")) {
+            is ApiResult.Failure -> ApiResult.Failure(AppError.ProviderUnavailable(instanceUrl))
+            is ApiResult.Success -> {
+                val trimmed = probe.data.trimStart()
+                val isHtml = trimmed.startsWith("<html", ignoreCase = true) ||
+                    trimmed.startsWith("<!doctype", ignoreCase = true)
+                val validManifest = if (hls != null) {
+                    !isHtml && trimmed.contains("#EXTM3U", ignoreCase = true)
+                } else {
+                    !isHtml && trimmed.contains("<MPD", ignoreCase = true)
+                }
+                if (validManifest) {
+                    ApiResult.Success(video, provider, instanceUrl)
+                } else {
+                    ApiResult.Failure(AppError.ProviderUnavailable(instanceUrl))
+                }
+            }
+        }
     }
 
     suspend fun getDirectFallbackVideo(
@@ -481,6 +517,35 @@ class UnifiedVideoRepository(
         }
     }
 
+    suspend fun resolveDownloadableVideo(
+        prefs: UserPreferences,
+        video: Video,
+    ): Video {
+        val hasDirect = video.videoStreams.any { !it.videoOnly && !it.isHls && !it.isDash } ||
+            video.audioStreams.isNotEmpty()
+        if (hasDirect) return video
+
+        val detail = getVideoDetail(prefs, video.id)
+        if (detail is ApiResult.Success) {
+            val d = detail.data
+            if (d.videoStreams.any { !it.videoOnly && !it.isHls && !it.isDash } || d.audioStreams.isNotEmpty()) {
+                return d
+            }
+        }
+
+        val extractor = innertubeExtractor
+        if (extractor != null) {
+            val direct = extractor.fetchVideoDetail(video.id)
+            if (direct is ApiResult.Success) {
+                val dv = direct.data
+                if (dv.videoStreams.any { !it.videoOnly && !it.isHls && !it.isDash } || dv.audioStreams.isNotEmpty()) {
+                    return dv
+                }
+            }
+        }
+        return (detail as? ApiResult.Success)?.data ?: video
+    }
+
     suspend fun getChannelVideosTab(
         prefs: UserPreferences,
         channel: Channel,
@@ -488,96 +553,254 @@ class UnifiedVideoRepository(
         pinnedInstanceUrl: String?,
         continuation: String? = null,
     ): ApiResult<PagedVideos> {
-        return router.execute(
+        // When paginating with an opaque continuation token, stay pinned to the channel's provider/instance.
+        if (!continuation.isNullOrBlank()) {
+            return router.execute(
+                preferredProvider = channel.provider,
+                manualInstanceUrl = prefs.manualInstanceUrl,
+                autoFailover = false,
+                requiredProvider = channel.provider,
+                pinnedInstanceUrl = pinnedInstanceUrl,
+                endpointName = "channel/${channel.id}/${tab.name.lowercase()}/next",
+            ) { instance ->
+                fetchChannelTabFromInstance(instance.provider, instance.baseUrl, channel, tab, continuation)
+            }
+        }
+
+        // Initial page load: try channel's own provider first, then fail over across providers & YouTube RSS.
+        val allowCrossProvider = prefs.autoFailover && prefs.manualInstanceUrl == null
+        val primaryResult = router.execute(
             preferredProvider = channel.provider,
             manualInstanceUrl = prefs.manualInstanceUrl,
-            autoFailover = prefs.autoFailover && continuation == null,
-            requiredProvider = channel.provider,
-            pinnedInstanceUrl = pinnedInstanceUrl,
+            autoFailover = prefs.autoFailover,
+            requiredProvider = if (allowCrossProvider) channel.provider else channel.provider,
+            pinnedInstanceUrl = if (allowCrossProvider) null else pinnedInstanceUrl,
             endpointName = "channel/${channel.id}/${tab.name.lowercase()}",
         ) { instance ->
-            when (instance.provider) {
-                ApiProviderType.PIPED -> {
-                    if (tab == ChannelTabType.VIDEOS && !continuation.isNullOrBlank()) {
-                        when (val res = pipedService.getChannelNextPage(instance.baseUrl, channel.id, continuation)) {
+            fetchChannelTabFromInstance(instance.provider, instance.baseUrl, channel, tab, continuation = null)
+        }
+
+        if (primaryResult is ApiResult.Success && primaryResult.data.videos.isNotEmpty()) {
+            return primaryResult
+        }
+
+        if (allowCrossProvider) {
+            val altProvider = if (channel.provider == ApiProviderType.PIPED) {
+                ApiProviderType.INVIDIOUS
+            } else {
+                ApiProviderType.PIPED
+            }
+            val altResult = router.execute(
+                preferredProvider = altProvider,
+                manualInstanceUrl = null,
+                autoFailover = true,
+                requiredProvider = altProvider,
+                pinnedInstanceUrl = null,
+                endpointName = "channel/${channel.id}/${tab.name.lowercase()}/alt",
+            ) { instance ->
+                fetchChannelTabFromInstance(instance.provider, instance.baseUrl, channel, tab, continuation = null)
+            }
+            if (altResult is ApiResult.Success && altResult.data.videos.isNotEmpty()) {
+                return altResult
+            }
+        }
+
+        // Public YouTube Atom RSS feed fallback for Videos / Latest so channel uploads never show unavailable
+        if (prefs.manualInstanceUrl == null && (tab == ChannelTabType.VIDEOS || tab == ChannelTabType.LATEST)) {
+            val rssVideos = fetchChannelRssVideos(channel.id, channel.name, channel.avatarUrl)
+            if (rssVideos.isNotEmpty()) {
+                return ApiResult.Success(
+                    PagedVideos(videos = rssVideos, nextPageToken = null, hasMore = false),
+                    ApiProviderType.INVIDIOUS,
+                    "https://www.youtube.com",
+                )
+            }
+        }
+
+        return primaryResult
+    }
+
+    private suspend fun fetchChannelTabFromInstance(
+        provider: ApiProviderType,
+        baseUrl: String,
+        channel: Channel,
+        tab: ChannelTabType,
+        continuation: String?,
+    ): ApiResult<PagedVideos> {
+        return when (provider) {
+            ApiProviderType.PIPED -> {
+                if ((tab == ChannelTabType.VIDEOS || tab == ChannelTabType.LATEST) && continuation == null) {
+                    if (channel.videos.isNotEmpty()) {
+                        return ApiResult.Success(
+                            PagedVideos(
+                                videos = channel.videos,
+                                nextPageToken = channel.nextPageToken,
+                                hasMore = !channel.nextPageToken.isNullOrBlank(),
+                            ),
+                            ApiProviderType.PIPED,
+                            baseUrl,
+                        )
+                    }
+                    val initialNext = channel.nextPageToken?.takeIf { it.isNotBlank() }
+                    if (initialNext != null) {
+                        return when (val res = pipedService.getChannelNextPage(baseUrl, channel.id, initialNext)) {
                             is ApiResult.Failure -> res
                             is ApiResult.Success -> ApiResult.Success(
                                 PagedVideos(
                                     videos = res.data.content.orEmpty()
-                                        .mapNotNull { ResponseMappers.mapPipedStreamItem(it, instance.baseUrl) }
+                                        .mapNotNull { ResponseMappers.mapPipedStreamItem(it, baseUrl) }
                                         .distinctBy { it.id },
                                     nextPageToken = res.data.nextpage?.takeIf { it.isNotBlank() },
                                     hasMore = !res.data.nextpage.isNullOrBlank(),
                                 ),
                                 ApiProviderType.PIPED,
-                                instance.baseUrl,
-                            )
-                        }
-                    } else {
-                        val token = channel.pipedTabTokens[tab]
-                            ?: return@execute ApiResult.Failure(AppError.UnsupportedEndpoint("channels/tabs/${tab.name}"))
-                        when (val res = pipedService.getChannelTab(instance.baseUrl, token)) {
-                            is ApiResult.Failure -> res
-                            is ApiResult.Success -> ApiResult.Success(
-                                PagedVideos(
-                                    videos = res.data.content.orEmpty()
-                                        .mapNotNull { ResponseMappers.mapPipedStreamItem(it, instance.baseUrl) }
-                                        .distinctBy { it.id },
-                                    nextPageToken = res.data.nextpage?.takeIf { it.isNotBlank() },
-                                    hasMore = !res.data.nextpage.isNullOrBlank(),
-                                ),
-                                ApiProviderType.PIPED,
-                                instance.baseUrl,
+                                baseUrl,
                             )
                         }
                     }
                 }
-
-                ApiProviderType.INVIDIOUS -> {
-                    when (tab) {
-                        ChannelTabType.LATEST -> {
-                            when (val res = invidiousService.getChannelLatest(instance.baseUrl, channel.id)) {
-                                is ApiResult.Failure -> res
-                                is ApiResult.Success -> ApiResult.Success(
-                                    PagedVideos(
-                                        videos = res.data.mapNotNull {
-                                            ResponseMappers.mapInvidiousVideoItem(it, instance.baseUrl)
-                                        }.distinctBy { it.id },
-                                    ),
-                                    ApiProviderType.INVIDIOUS,
-                                    instance.baseUrl,
-                                )
-                            }
-                        }
-
-                        ChannelTabType.VIDEOS, ChannelTabType.SHORTS, ChannelTabType.STREAMS -> {
-                            val res = when (tab) {
-                                ChannelTabType.SHORTS -> invidiousService.getChannelShorts(instance.baseUrl, channel.id, continuation)
-                                ChannelTabType.STREAMS -> invidiousService.getChannelStreams(instance.baseUrl, channel.id, continuation)
-                                else -> invidiousService.getChannelVideos(instance.baseUrl, channel.id, continuation)
-                            }
-                            when (res) {
-                                is ApiResult.Failure -> res
-                                is ApiResult.Success -> ApiResult.Success(
-                                    PagedVideos(
-                                        videos = res.data.videos.orEmpty()
-                                            .mapNotNull { ResponseMappers.mapInvidiousVideoItem(it, instance.baseUrl) }
-                                            .distinctBy { it.id },
-                                        nextPageToken = res.data.continuation?.takeIf { it.isNotBlank() },
-                                        hasMore = !res.data.continuation.isNullOrBlank(),
-                                    ),
-                                    ApiProviderType.INVIDIOUS,
-                                    instance.baseUrl,
-                                )
-                            }
-                        }
-
-                        else -> ApiResult.Failure(AppError.UnsupportedEndpoint(tab.name))
+                if (tab == ChannelTabType.VIDEOS && !continuation.isNullOrBlank()) {
+                    when (val res = pipedService.getChannelNextPage(baseUrl, channel.id, continuation)) {
+                        is ApiResult.Failure -> res
+                        is ApiResult.Success -> ApiResult.Success(
+                            PagedVideos(
+                                videos = res.data.content.orEmpty()
+                                    .mapNotNull { ResponseMappers.mapPipedStreamItem(it, baseUrl) }
+                                    .distinctBy { it.id },
+                                nextPageToken = res.data.nextpage?.takeIf { it.isNotBlank() },
+                                hasMore = !res.data.nextpage.isNullOrBlank(),
+                            ),
+                            ApiProviderType.PIPED,
+                            baseUrl,
+                        )
                     }
+                } else {
+                    val token = channel.pipedTabTokens[tab]
+                        ?: return ApiResult.Failure(AppError.UnsupportedEndpoint("channels/tabs/${tab.name}"))
+                    when (val res = pipedService.getChannelTab(baseUrl, token)) {
+                        is ApiResult.Failure -> res
+                        is ApiResult.Success -> ApiResult.Success(
+                            PagedVideos(
+                                videos = res.data.content.orEmpty()
+                                    .mapNotNull { ResponseMappers.mapPipedStreamItem(it, baseUrl) }
+                                    .distinctBy { it.id },
+                                nextPageToken = res.data.nextpage?.takeIf { it.isNotBlank() },
+                                hasMore = !res.data.nextpage.isNullOrBlank(),
+                            ),
+                            ApiProviderType.PIPED,
+                            baseUrl,
+                        )
+                    }
+                }
+            }
+
+            ApiProviderType.INVIDIOUS -> {
+                when (tab) {
+                    ChannelTabType.LATEST -> {
+                        when (val res = invidiousService.getChannelLatest(baseUrl, channel.id)) {
+                            is ApiResult.Failure -> res
+                            is ApiResult.Success -> ApiResult.Success(
+                                PagedVideos(
+                                    videos = res.data.mapNotNull {
+                                        ResponseMappers.mapInvidiousVideoItem(it, baseUrl)
+                                    }.distinctBy { it.id },
+                                ),
+                                ApiProviderType.INVIDIOUS,
+                                baseUrl,
+                            )
+                        }
+                    }
+
+                    ChannelTabType.VIDEOS, ChannelTabType.SHORTS, ChannelTabType.STREAMS -> {
+                        val res = when (tab) {
+                            ChannelTabType.SHORTS -> invidiousService.getChannelShorts(baseUrl, channel.id, continuation)
+                            ChannelTabType.STREAMS -> invidiousService.getChannelStreams(baseUrl, channel.id, continuation)
+                            else -> invidiousService.getChannelVideos(baseUrl, channel.id, continuation)
+                        }
+                        when (res) {
+                            is ApiResult.Failure -> res
+                            is ApiResult.Success -> ApiResult.Success(
+                                PagedVideos(
+                                    videos = res.data.videos.orEmpty()
+                                        .mapNotNull { ResponseMappers.mapInvidiousVideoItem(it, baseUrl) }
+                                        .distinctBy { it.id },
+                                    nextPageToken = res.data.continuation?.takeIf { it.isNotBlank() },
+                                    hasMore = !res.data.continuation.isNullOrBlank(),
+                                ),
+                                ApiProviderType.INVIDIOUS,
+                                baseUrl,
+                            )
+                        }
+                    }
+
+                    else -> ApiResult.Failure(AppError.UnsupportedEndpoint(tab.name))
                 }
             }
         }
     }
+
+    private suspend fun fetchChannelRssVideos(
+        channelId: String,
+        channelName: String,
+        channelAvatarUrl: String?,
+    ): List<Video> {
+        val client = httpClient ?: return emptyList()
+        val validId = UrlValidator.validateId(channelId) ?: return emptyList()
+        val rssUrl = UrlValidator.buildEndpointUrl(
+            baseUrl = "https://www.youtube.com",
+            pathSegments = listOf("feeds", "videos.xml"),
+            queryParams = mapOf("channel_id" to validId),
+        ) ?: return emptyList()
+        val res = client.getString(
+            url = rssUrl,
+            provider = ApiProviderType.INVIDIOUS,
+            instanceBaseUrl = "https://www.youtube.com",
+            endpointLabel = "youtube/feeds/videos.xml",
+        )
+        if (res !is ApiResult.Success) return emptyList()
+
+        val entryRegex = Regex("<entry>([\\s\\S]*?)</entry>")
+        val videoIdRegex = Regex("<yt:videoId>([A-Za-z0-9_-]{11})</yt:videoId>")
+        val titleRegex = Regex("<title>([\\s\\S]*?)</title>")
+        val authorRegex = Regex("<author>\\s*<name>([\\s\\S]*?)</name>")
+        val viewsRegex = Regex("<media:statistics\\s+views=\"(\\d+)\"")
+        val publishedRegex = Regex("<published>([^<]+)</published>")
+
+        return entryRegex.findAll(res.data).mapNotNull { match ->
+            val block = match.groupValues[1]
+            val vid = videoIdRegex.find(block)?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+            val rawTitle = titleRegex.find(block)?.groupValues?.getOrNull(1).orEmpty()
+            val cleanTitle = decodeXmlEntities(rawTitle).trim()
+            if (cleanTitle.isBlank()) return@mapNotNull null
+            val authorName = decodeXmlEntities(
+                authorRegex.find(block)?.groupValues?.getOrNull(1).orEmpty(),
+            ).trim().ifBlank { channelName }
+            val views = viewsRegex.find(block)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val pubText = publishedRegex.find(block)?.groupValues?.getOrNull(1)?.substringBefore('T')
+            Video(
+                id = vid,
+                title = cleanTitle,
+                thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                lowResThumbnailUrl = "https://i.ytimg.com/vi/$vid/mqdefault.jpg",
+                channelId = validId,
+                channelName = authorName,
+                channelAvatarUrl = channelAvatarUrl,
+                viewCount = views,
+                viewsText = views?.let(ResponseMappers::formatViewCount),
+                publishedText = pubText,
+                isShort = false,
+                provider = ApiProviderType.INVIDIOUS,
+            )
+        }.distinctBy { it.id }.toList()
+    }
+
+    private fun decodeXmlEntities(raw: String): String = raw
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
 
     suspend fun getChannelPlaylistsTab(
         prefs: UserPreferences,

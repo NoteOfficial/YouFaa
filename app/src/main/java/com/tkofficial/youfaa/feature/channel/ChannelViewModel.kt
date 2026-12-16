@@ -106,7 +106,16 @@ class ChannelViewModel(
                     if (channel.provider == ApiProviderType.PIPED && channel.pipedTabTokens.containsKey(tab)) {
                         when (val res = videoRepository.getChannelPlaylistsTab(prefs, channel, pinnedInstanceUrl)) {
                             is ApiResult.Success -> _tabState.value = UiState.Success(ChannelTabPayload(playlists = res.data))
-                            is ApiResult.Failure -> handleTabFailure(res.error)
+                            is ApiResult.Failure -> {
+                                if (prefs.autoFailover) {
+                                    when (val alt = videoRepository.getChannelPlaylists(prefs, channel.id)) {
+                                        is ApiResult.Success -> _tabState.value = UiState.Success(ChannelTabPayload(playlists = alt.data))
+                                        is ApiResult.Failure -> handleTabFailure(alt.error)
+                                    }
+                                } else {
+                                    handleTabFailure(res.error)
+                                }
+                            }
                         }
                     } else {
                         when (val res = videoRepository.getChannelPlaylists(prefs, channel.id)) {

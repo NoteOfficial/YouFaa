@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
@@ -88,9 +88,13 @@ class YouFaaPreferencesAndUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("theme_card_lavender_dream").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("mode_chip_light").performScrollTo().performClick()
-        composeRule.onNodeWithTag("language_chip_bn").performScrollTo().performClick()
-        composeRule.onNodeWithTag("settings_reduce_motion_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToKey("settings_mode")
+        composeRule.onNodeWithTag("mode_chip_light").performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToKey("settings_language")
+        composeRule.onNodeWithTag("language_chip_bn").performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToKey("settings_motion")
+        composeRule.onNodeWithTag("settings_reduce_motion_switch").performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToKey("settings_header")
         composeRule.onNodeWithTag("settings_back_button").performClick()
         composeRule.waitForIdle()
 

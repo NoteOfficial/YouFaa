@@ -105,7 +105,7 @@ class YouFaaNetworkingAndRepoTest {
             val (code, body) = when (req.url.host) {
                 "api.piped.private.coffee" -> 429 to """{"error":"too many requests"}"""
                 "invidious.f5.si" -> 200 to """[{"videoId":"dQw4w9WgXcQ","title":"Live API Result","author":"Channel","authorId":"UC123","lengthSeconds":212}]"""
-                else -> 404 to "{}"
+                else -> 503 to """{"error":"unavailable"}"""
             }
             Response.Builder()
                 .request(req)
@@ -424,5 +424,223 @@ class YouFaaNetworkingAndRepoTest {
 
         assertEquals("Bearer secret-tok", seenHeaders["private.piped.test"])
         assertNull(seenHeaders["public.piped.test"])
+    }
+
+    @Test
+    fun `video detail fails over cleanly across proxy 403, piped bot-block, and html dash manifest challenge`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val host = req.url.host
+            val path = req.url.encodedPath
+            val (code, contentType, body) = when {
+                host == "api.piped.private.coffee" && path.startsWith("/streams/") -> Triple(
+                    200,
+                    "application/json",
+                    """{"error":"SignInConfirmNotBotException: Sign in to confirm you're not a bot"}""",
+                )
+                host == "api.piped.yt" && path.startsWith("/streams/") -> Triple(
+                    403,
+                    "text/html",
+                    "<html><body>403 Forbidden</body></html>",
+                )
+                host == "invidious.f5.si" && path.startsWith("/api/v1/videos/") -> Triple(
+                    200,
+                    "application/json",
+                    """
+                    {
+                      "videoId": "dQw4w9WgXcQ",
+                      "title": "F5 Video",
+                      "author": "Creator",
+                      "authorId": "UC123",
+                      "lengthSeconds": 212,
+                      "dashUrl": "https://invidious.f5.si/api/manifest/dash/id/dQw4w9WgXcQ",
+                      "formatStreams": [],
+                      "adaptiveFormats": []
+                    }
+                    """.trimIndent(),
+                )
+                host == "invidious.f5.si" && path.contains("/api/manifest/dash/") -> Triple(
+                    200,
+                    "text/html",
+                    "<!doctype html><html><title>Anubis protection challenge</title></html>",
+                )
+                host == "inv.nadeko.net" && path.startsWith("/api/v1/videos/") -> Triple(
+                    200,
+                    "application/json",
+                    """
+                    {
+                      "videoId": "dQw4w9WgXcQ",
+                      "title": "Nadeko Working Video",
+                      "author": "Creator",
+                      "authorId": "UC123",
+                      "lengthSeconds": 212,
+                      "formatStreams": [
+                        {"url": "https://inv.nadeko.net/videoplayback?id=1", "qualityLabel": "720p", "type": "video/mp4", "size": "1280x720"}
+                      ],
+                      "adaptiveFormats": []
+                    }
+                    """.trimIndent(),
+                )
+                else -> Triple(503, "application/json", """{"error":"unavailable"}""")
+            }
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("Status")
+                .body(body.toResponseBody(contentType.toMediaType()))
+                .build()
+        }
+
+        val http = YouFaaHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
+        val piped = PipedApiService(http)
+        val invidious = InvidiousApiService(http)
+        val monitor = object : NetworkStatusMonitor { override fun isOnline(): Boolean = true }
+        val instanceRepo = ApiInstanceRepository(InstanceDiscoveryRepository(http), InstanceHealthChecker(piped, invidious), monitor)
+        val router = ProviderRouter(instanceRepo, RateLimitHandler(), monitor)
+        val repo = UnifiedVideoRepository(piped, invidious, router, RequestCache(), httpClient = http)
+
+        val result = repo.getVideoDetail(
+            prefs = UserPreferences(preferredProvider = ApiProviderType.PIPED, autoFailover = true),
+            videoId = "dQw4w9WgXcQ",
+        )
+
+        assertTrue(result is ApiResult.Success)
+        val video = (result as ApiResult.Success).data
+        assertEquals("Nadeko Working Video", video.title)
+        assertEquals("https://inv.nadeko.net", video.instanceBaseUrl)
+    }
+
+    @Test
+    fun `channel videos tab uses piped nextpage when initial list empty and falls back to youtube rss`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val host = req.url.host
+            val path = req.url.encodedPath
+            val (code, contentType, body) = when {
+                host == "api.piped.private.coffee" && path.contains("/nextpage/channel/") -> Triple(
+                    200,
+                    "application/json",
+                    """
+                    {
+                      "content": [
+                        {"url": "/watch?v=chanVid0001", "type": "stream", "title": "NextPage Upload", "uploaderName": "Creator", "duration": 180}
+                      ],
+                      "nextpage": "page2tok"
+                    }
+                    """.trimIndent(),
+                )
+                host == "www.youtube.com" && path == "/feeds/videos.xml" -> Triple(
+                    200,
+                    "application/atom+xml",
+                    """
+                    <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+                      <entry>
+                        <yt:videoId>rssVid00001</yt:videoId>
+                        <title>RSS Channel Upload &amp; More</title>
+                        <author><name>RSS Creator</name></author>
+                        <published>2026-12-01T12:00:00+00:00</published>
+                        <media:group><media:community><media:statistics views="4200"/></media:community></media:group>
+                      </entry>
+                    </feed>
+                    """.trimIndent(),
+                )
+                else -> Triple(503, "application/json", """{"error":"unavailable"}""")
+            }
+            Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(code).message("OK")
+                .body(body.toResponseBody(contentType.toMediaType()))
+                .build()
+        }
+        val http = YouFaaHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
+        val piped = PipedApiService(http)
+        val invidious = InvidiousApiService(http)
+        val monitor = object : NetworkStatusMonitor { override fun isOnline(): Boolean = true }
+        val instanceRepo = ApiInstanceRepository(InstanceDiscoveryRepository(http), InstanceHealthChecker(piped, invidious), monitor)
+        val router = ProviderRouter(instanceRepo, RateLimitHandler(), monitor)
+        val repo = UnifiedVideoRepository(piped, invidious, router, RequestCache(), httpClient = http)
+
+        val pipedChanWithNextPage = com.tkofficial.youfaa.core.model.Channel(
+            id = "UC_EMPTY_RELATED",
+            name = "Creator",
+            provider = ApiProviderType.PIPED,
+            videos = emptyList(),
+            nextPageToken = "initialNextTok",
+        )
+        val nextPageRes = repo.getChannelVideosTab(
+            prefs = UserPreferences(
+                preferredProvider = ApiProviderType.PIPED,
+                manualInstanceUrl = "https://api.piped.private.coffee",
+                autoFailover = false,
+            ),
+            channel = pipedChanWithNextPage,
+            tab = com.tkofficial.youfaa.core.model.ChannelTabType.VIDEOS,
+            pinnedInstanceUrl = null,
+        )
+        assertTrue(nextPageRes is ApiResult.Success)
+        assertEquals("chanVid0001", (nextPageRes as ApiResult.Success).data.videos.first().id)
+
+        val rssFallbackRes = repo.getChannelVideosTab(
+            prefs = UserPreferences(preferredProvider = ApiProviderType.PIPED, autoFailover = true),
+            channel = com.tkofficial.youfaa.core.model.Channel(
+                id = "UC_RSS_FALLBACK",
+                name = "RSS Creator",
+                provider = ApiProviderType.PIPED,
+            ),
+            tab = com.tkofficial.youfaa.core.model.ChannelTabType.VIDEOS,
+            pinnedInstanceUrl = null,
+        )
+        assertTrue(rssFallbackRes is ApiResult.Success)
+        val rssVideos = (rssFallbackRes as ApiResult.Success).data.videos
+        assertEquals(1, rssVideos.size)
+        assertEquals("rssVid00001", rssVideos.first().id)
+        assertEquals("RSS Channel Upload & More", rssVideos.first().title)
+    }
+
+    @Test
+    fun `resolveDownloadableVideo fetches direct streams when passed a summary video`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val body = if (req.url.encodedPath.startsWith("/streams/")) {
+                """
+                {
+                  "title": "Resolved Video",
+                  "uploader": "Creator",
+                  "duration": 120,
+                  "videoStreams": [
+                    {"url": "https://cdn.example.com/360.mp4", "quality": "360p", "mimeType": "video/mp4", "videoOnly": false, "bitrate": 400000}
+                  ],
+                  "audioStreams": [
+                    {"url": "https://cdn.example.com/aud.m4a", "quality": "128kbps", "mimeType": "audio/mp4", "bitrate": 128000}
+                  ]
+                }
+                """.trimIndent()
+            } else {
+                "{}"
+            }
+            Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        val http = YouFaaHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
+        val piped = PipedApiService(http)
+        val invidious = InvidiousApiService(http)
+        val monitor = object : NetworkStatusMonitor { override fun isOnline(): Boolean = true }
+        val instanceRepo = ApiInstanceRepository(InstanceDiscoveryRepository(http), InstanceHealthChecker(piped, invidious), monitor)
+        val router = ProviderRouter(instanceRepo, RateLimitHandler(), monitor)
+        val repo = UnifiedVideoRepository(piped, invidious, router, RequestCache(), httpClient = http)
+
+        val summaryOnly = com.tkofficial.youfaa.core.model.Video(id = "dQw4w9WgXcQ", title = "Summary Only")
+        val resolved = repo.resolveDownloadableVideo(
+            prefs = UserPreferences(
+                preferredProvider = ApiProviderType.PIPED,
+                manualInstanceUrl = "https://api.piped.private.coffee",
+                autoFailover = false,
+            ),
+            video = summaryOnly,
+        )
+        assertTrue(resolved.videoStreams.any { !it.videoOnly })
+        assertTrue(resolved.audioStreams.isNotEmpty())
     }
 }

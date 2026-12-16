@@ -25,6 +25,7 @@ data class DownloadOption(
     val isAudioOnly: Boolean,
     val qualityLabel: String,
     val bitrateBps: Long = 0L,
+    val httpHeaders: Map<String, String> = emptyMap(),
 )
 
 sealed class DownloadEligibility {

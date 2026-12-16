@@ -77,11 +77,7 @@ class PipedApiService(
                         val dto = parsed.data
                         if (!dto.error.isNullOrBlank() || !dto.message.isNullOrBlank()) {
                             val msg = (dto.error ?: dto.message).orEmpty()
-                            if (msg.contains("age", ignoreCase = true) ||
-                                msg.contains("sign in", ignoreCase = true) ||
-                                msg.contains("restricted", ignoreCase = true) ||
-                                msg.contains("private", ignoreCase = true)
-                            ) {
+                            if (com.tkofficial.youfaa.core.network.mapper.ApiErrorMapper.isGenuineContentRestrictionMessage(msg)) {
                                 ApiResult.Failure(AppError.RestrictedContent(msg))
                             } else {
                                 ApiResult.Failure(AppError.ProviderUnavailable(baseUrl))

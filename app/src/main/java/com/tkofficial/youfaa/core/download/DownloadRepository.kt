@@ -156,6 +156,11 @@ class DownloadRepository(
         pausedIds.remove(downloadId)
         cancelledIds.remove(downloadId)
 
+        val resolvedUa = option.httpHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.takeIf { it.isNotBlank() }
+
         val now = System.currentTimeMillis()
         val entity = DownloadEntity(
             downloadId = downloadId,
@@ -179,6 +184,7 @@ class DownloadRepository(
             errorMessage = null,
             createdAtMs = now,
             updatedAtMs = now,
+            userAgent = resolvedUa,
         )
         downloadDao.upsert(entity)
         launchDownloadJob(downloadId)
@@ -287,9 +293,11 @@ class DownloadRepository(
             updatedAtMs = System.currentTimeMillis(),
         )
 
+        val effectiveUserAgent = entity.userAgent?.takeIf { it.isNotBlank() }
+            ?: com.tkofficial.youfaa.core.network.YouFaaHttpClient.MOBILE_CHROME_USER_AGENT
         val reqBuilder = Request.Builder()
             .url(entity.streamUrl)
-            .header("User-Agent", "YouFaa/1.6.8 (Android; TK OFFICIAL)")
+            .header("User-Agent", effectiveUserAgent)
             .get()
         if (existingBytes > 0L) {
             reqBuilder.header("Range", "bytes=$existingBytes-")

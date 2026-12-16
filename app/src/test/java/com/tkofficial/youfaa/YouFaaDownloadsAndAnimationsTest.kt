@@ -314,4 +314,68 @@ class YouFaaDownloadsAndAnimationsTest {
             items.value = items.value.filterNot { it.downloadId == downloadId }
         }
     }
+
+    @Test
+    fun `eligibility and download repository propagate custom User-Agent headers`() = runBlocking {
+        val tempRoot = Files.createTempDirectory("youfaa_ua_dl_test").toFile()
+        val stagingDir = File(tempRoot, "staging")
+        val publishedDir = File(tempRoot, "published").apply { mkdirs() }
+        val dao = FakeDownloadDao()
+        var capturedUa: String? = null
+        val customUa = "com.google.ios.youtube/19.29.1"
+
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    capturedUa = req.header("User-Agent")
+                    Response.Builder()
+                        .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .header("Content-Type", "video/mp4")
+                        .body(ByteArray(1024) { 1 }.toResponseBody("video/mp4".toMediaType()))
+                        .build()
+                },
+            )
+            .build()
+
+        val publisher = object : MediaOutputPublisher {
+            override fun availableBytes(stagingDir: File): Long = 50L * 1024L * 1024L
+            override fun publishCompletedFile(stagingFile: File, desiredFileName: String, mimeType: String) =
+                runCatching {
+                    val out = File(publishedDir, desiredFileName)
+                    stagingFile.copyTo(out, overwrite = true)
+                    out.absolutePath
+                }
+            override fun deletePublishedUri(uriString: String?) = uriString?.let { File(it).delete() } == true
+            override fun exportToUri(sourceUriString: String, targetUri: Uri) = false
+        }
+
+        val checker = DownloadEligibilityChecker()
+        val video = Video(
+            id = "uaTest123",
+            title = "UA Propagated",
+            videoStreams = listOf(
+                StreamVariant(
+                    url = "https://cdn.example.com/ua.mp4",
+                    qualityLabel = "360p",
+                    height = 360,
+                    mimeType = "video/mp4",
+                    videoOnly = false,
+                    httpHeaders = mapOf("User-Agent" to customUa),
+                ),
+            ),
+        )
+        val eligibility = checker.evaluate(video) as DownloadEligibility.Eligible
+        assertEquals(customUa, eligibility.options.first().httpHeaders["User-Agent"])
+
+        val repo = DownloadRepository(dao, stagingDir, publisher, okHttp, Dispatchers.Unconfined)
+        val entity = repo.enqueueDownload(video, eligibility.options.first())
+        assertEquals(customUa, entity.userAgent)
+        repo.performDownloadTransfer(entity.downloadId)
+        assertEquals(customUa, capturedUa)
+        assertEquals(DownloadStatus.COMPLETED.name, dao.getById(entity.downloadId)?.status)
+
+        tempRoot.deleteRecursively()
+        Unit
+    }
 }

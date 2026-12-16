@@ -33,6 +33,7 @@ data class StreamVariant(
     val videoOnly: Boolean = false,
     val isHls: Boolean = false,
     val isDash: Boolean = false,
+    val httpHeaders: Map<String, String> = emptyMap(),
 )
 
 data class AudioStream(
@@ -43,6 +44,7 @@ data class AudioStream(
     val qualityLabel: String = "",
     val languageCode: String? = null,
     val languageName: String? = null,
+    val httpHeaders: Map<String, String> = emptyMap(),
 )
 
 data class CaptionTrack(
@@ -96,6 +98,7 @@ data class Video(
     val category: String? = null,
     val provider: ApiProviderType = ApiProviderType.PIPED,
     val instanceBaseUrl: String? = null,
+    val httpHeaders: Map<String, String> = emptyMap(),
 ) {
     val hasPlayableMedia: Boolean
         get() = !hlsUrl.isNullOrBlank() ||

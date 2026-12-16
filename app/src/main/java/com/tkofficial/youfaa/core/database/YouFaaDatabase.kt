@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SearchHistoryEntity::class,
         DownloadEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class YouFaaDatabase : RoomDatabase() {
@@ -64,11 +64,17 @@ abstract class YouFaaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `userAgent` TEXT")
+            }
+        }
+
         fun build(context: Context): YouFaaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 YouFaaDatabase::class.java,
                 "youfaa_local_library.db",
-            ).addMigrations(MIGRATION_1_2).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }

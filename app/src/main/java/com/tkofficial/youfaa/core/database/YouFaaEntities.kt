@@ -108,4 +108,5 @@ data class DownloadEntity(
     val errorMessage: String? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis(),
+    val userAgent: String? = null,
 )

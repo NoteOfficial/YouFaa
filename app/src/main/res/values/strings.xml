@@ -284,6 +284,7 @@
     <string name="library_downloads_title">Downloads</string>
     <string name="player_download">Download</string>
     <string name="download_sheet_title">Download Media</string>
+    <string name="download_resolving">Preparing download options…</string>
     <string name="download_rights_notice">Only download publicly available streams where you have rights or permission to save a copy for personal offline viewing. YouFaa does not bypass DRM, paywalls, or platform restrictions.</string>
     <string name="download_confirm_start">Confirm &amp; Download</string>
     <string name="download_unavailable_title">Download unavailable for this source</string>

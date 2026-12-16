@@ -2,6 +2,7 @@ package com.tkofficial.youfaa.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -12,11 +13,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,12 +31,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.tkofficial.youfaa.core.designsystem.LocalHapticsEnabled
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaColors
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaDimens
@@ -195,22 +198,15 @@ fun SoftBrandBadge(
     ) {
         Box(
             modifier = Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .softRaisedSurface(
-                    colors = colors,
-                    shape = RoundedCornerShape(6.dp),
-                    containerColor = colors.primary,
-                    cornerRadius = 6.dp,
-                    shadowOffset = 1.dp,
-                ),
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
+            Image(
+                painter = painterResource(id = R.drawable.youfaa_brand_logo),
                 contentDescription = null,
-                tint = colors.onPrimary,
-                modifier = Modifier.size(12.dp),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Text(

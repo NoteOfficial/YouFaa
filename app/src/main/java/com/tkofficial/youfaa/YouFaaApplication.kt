@@ -59,6 +59,7 @@ class AppContainer(application: Application) {
         router = providerRouter,
         cache = requestCache,
         innertubeExtractor = innertubeExtractor,
+        httpClient = httpClient,
     )
     val paginationCoordinator = PaginationCoordinator()
 

@@ -20,7 +20,9 @@ class ApiInstanceRepository(
     private val discoveryMutex = Mutex()
     private var hasDiscoveredOnce = false
 
-    private val _instances = MutableStateFlow(discoveryRepository.initialCandidates())
+    private val _instances = MutableStateFlow(
+        (discoveryRepository.initialCandidates() + curatedBackupInstances()).distinctBy { it.baseUrl },
+    )
     val instances: StateFlow<List<ProviderInstance>> = _instances.asStateFlow()
 
     private val _activeInstance = MutableStateFlow<ProviderInstance?>(
@@ -89,18 +91,38 @@ class ApiInstanceRepository(
 
     private fun curatedBackupInstances(): List<ProviderInstance> = listOf(
         ProviderInstance(
+            name = "Piped YT",
+            baseUrl = "https://api.piped.yt",
+            provider = ApiProviderType.PIPED,
+        ),
+        ProviderInstance(
+            name = "Ducks Party (Piped)",
+            baseUrl = "https://pipedapi.ducks.party",
+            provider = ApiProviderType.PIPED,
+        ),
+        ProviderInstance(
+            name = "AdminForge (Piped)",
+            baseUrl = "https://pipedapi.adminforge.de",
+            provider = ApiProviderType.PIPED,
+        ),
+        ProviderInstance(
             name = "Kavin Rocks (Piped)",
             baseUrl = "https://pipedapi.kavin.rocks",
             provider = ApiProviderType.PIPED,
         ),
         ProviderInstance(
-            name = "ChocolateMoo53 (Piped)",
-            baseUrl = "https://yt.chocolatemoo53.com",
-            provider = ApiProviderType.PIPED,
-        ),
-        ProviderInstance(
             name = "Nadeko (Invidious)",
             baseUrl = "https://inv.nadeko.net",
+            provider = ApiProviderType.INVIDIOUS,
+        ),
+        ProviderInstance(
+            name = "NerdVPN (Invidious)",
+            baseUrl = "https://invidious.nerdvpn.de",
+            provider = ApiProviderType.INVIDIOUS,
+        ),
+        ProviderInstance(
+            name = "ChocolateMoo53 (Invidious)",
+            baseUrl = "https://yt.chocolatemoo53.com",
             provider = ApiProviderType.INVIDIOUS,
         ),
         ProviderInstance(

@@ -110,6 +110,54 @@ class LocalLibraryAndPlayerLogicTest {
         assertEquals(480, dataSaverOverride?.height)
     }
 
+    @Test
+    fun `selectInitialQuality prefers muxed and non-AV1 MP4 at equal resolution`() {
+        val sampleVideo = Video(
+            id = "codecPref1",
+            title = "Codec Tie-Break Test",
+            videoStreams = listOf(
+                StreamVariant(
+                    url = "https://cdn.example.com/720_av1.mp4",
+                    qualityLabel = "720p",
+                    height = 720,
+                    mimeType = "video/mp4",
+                    codec = "av01.0.05M.08",
+                    bitrate = 2_000_000L,
+                    videoOnly = true,
+                ),
+                StreamVariant(
+                    url = "https://cdn.example.com/720_h264_muxed.mp4",
+                    qualityLabel = "720p",
+                    height = 720,
+                    mimeType = "video/mp4",
+                    codec = "avc1.64001F",
+                    bitrate = 1_200_000L,
+                    videoOnly = false,
+                ),
+            ),
+        )
+
+        val picked = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo,
+            UserPreferences(preferredQuality = PreferredVideoQuality.P720, dataSaver = false),
+        )
+        assertEquals("https://cdn.example.com/720_h264_muxed.mp4", picked?.url)
+
+        val autoPreferMuxed = YouFaaPlayerController.selectInitialQuality(
+            sampleVideo.copy(
+                videoStreams = sampleVideo.videoStreams + StreamVariant(
+                    url = "https://cdn.example.com/1080_video_only.mp4",
+                    qualityLabel = "1080p",
+                    height = 1080,
+                    mimeType = "video/mp4",
+                    videoOnly = true,
+                ),
+            ),
+            UserPreferences(preferredQuality = PreferredVideoQuality.AUTO, dataSaver = false),
+        )
+        assertEquals("https://cdn.example.com/720_h264_muxed.mp4", autoPreferMuxed?.url)
+    }
+
     private fun createFakeLocalLibraryRepo(): LocalLibraryRepository {
         val historyFlow = MutableStateFlow<List<WatchHistoryEntity>>(emptyList())
         val progressFlow = MutableStateFlow<List<WatchProgressEntity>>(emptyList())

@@ -141,12 +141,14 @@ fun YouFaaApp(
         playerState.isExpanded,
         playerState.activeVideo != null,
         playerState.isAudioOnly,
+        playerState.isWebEmbedFallback,
     ) {
         onPipEligibleChanged(
             playerState.activeVideo != null &&
                 playerState.isExpanded &&
                 playerState.isPlaying &&
-                !playerState.isAudioOnly,
+                !playerState.isAudioOnly &&
+                !playerState.isWebEmbedFallback,
         )
     }
 
@@ -578,6 +580,7 @@ fun YouFaaApp(
                         playerController = playerController,
                         localLibraryRepository = container.localLibraryRepository,
                         downloadRepository = container.downloadRepository,
+                        videoRepository = container.videoRepository,
                         isInPipMode = isInPipMode,
                         canEnterPip = canEnterPip,
                         onEnterPip = onEnterPip,

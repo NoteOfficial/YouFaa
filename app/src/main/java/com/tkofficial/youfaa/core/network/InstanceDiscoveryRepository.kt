@@ -23,7 +23,11 @@ class InstanceDiscoveryRepository(
         const val INITIAL_INVIDIOUS_URL = "https://invidious.f5.si"
         const val PIPED_INSTANCES_DOC_URL =
             "https://raw.githubusercontent.com/TeamPiped/documentation/main/content/docs/public-instances/index.md"
+        const val PIPED_UPTIME_YML_URL =
+            "https://raw.githubusercontent.com/TeamPiped/piped-uptime/master/.upptimerc.yml"
         const val INVIDIOUS_INSTANCES_JSON_URL = "https://api.invidious.io/instances.json"
+        const val LIBREDIRECT_INSTANCES_JSON_URL =
+            "https://raw.githubusercontent.com/libredirect/instances/main/data.json"
     }
 
     fun initialCandidates(): List<ProviderInstance> = listOf(
@@ -42,40 +46,60 @@ class InstanceDiscoveryRepository(
     )
 
     suspend fun fetchPipedInstances(): ApiResult<List<ProviderInstance>> {
-        val rawResult = httpClient.getString(
+        val primaryResult = httpClient.getString(
             url = PIPED_INSTANCES_DOC_URL.toHttpUrl(),
             provider = ApiProviderType.PIPED,
             endpointLabel = "piped_public_instances",
         )
-        return when (rawResult) {
-            is ApiResult.Failure -> rawResult
-            is ApiResult.Success -> {
-                val parsed = parsePipedMarkdown(rawResult.data)
-                if (parsed.isEmpty()) {
-                    ApiResult.Failure(AppError.InvalidResponse("Could not parse Piped instance list"))
-                } else {
-                    ApiResult.Success(parsed, ApiProviderType.PIPED)
-                }
+        val primaryParsed = (primaryResult as? ApiResult.Success)?.data?.let(::parsePipedMarkdown).orEmpty()
+        if (primaryParsed.isNotEmpty()) {
+            return ApiResult.Success(primaryParsed, ApiProviderType.PIPED)
+        }
+
+        val uptimeResult = httpClient.getString(
+            url = PIPED_UPTIME_YML_URL.toHttpUrl(),
+            provider = ApiProviderType.PIPED,
+            endpointLabel = "piped_uptime_instances",
+        )
+        if (uptimeResult is ApiResult.Success) {
+            val uptimeParsed = parsePipedUpptimeYml(uptimeResult.data)
+            if (uptimeParsed.isNotEmpty()) {
+                return ApiResult.Success(uptimeParsed, ApiProviderType.PIPED)
             }
+        }
+
+        return when (primaryResult) {
+            is ApiResult.Failure -> primaryResult
+            is ApiResult.Success -> ApiResult.Failure(AppError.InvalidResponse("Could not parse Piped instance list"))
         }
     }
 
     suspend fun fetchInvidiousInstances(): ApiResult<List<ProviderInstance>> {
-        val rawResult = httpClient.getString(
+        val primaryResult = httpClient.getString(
             url = INVIDIOUS_INSTANCES_JSON_URL.toHttpUrl(),
             provider = ApiProviderType.INVIDIOUS,
             endpointLabel = "invidious_public_instances",
         )
-        return when (rawResult) {
-            is ApiResult.Failure -> rawResult
-            is ApiResult.Success -> {
-                val parsed = parseInvidiousInstancesJson(rawResult.data)
-                if (parsed.isEmpty()) {
-                    ApiResult.Failure(AppError.InvalidResponse("Could not parse Invidious instances JSON"))
-                } else {
-                    ApiResult.Success(parsed, ApiProviderType.INVIDIOUS)
-                }
+        val primaryParsed = (primaryResult as? ApiResult.Success)?.data?.let(::parseInvidiousInstancesJson).orEmpty()
+        if (primaryParsed.isNotEmpty()) {
+            return ApiResult.Success(primaryParsed, ApiProviderType.INVIDIOUS)
+        }
+
+        val libRedirectResult = httpClient.getString(
+            url = LIBREDIRECT_INSTANCES_JSON_URL.toHttpUrl(),
+            provider = ApiProviderType.INVIDIOUS,
+            endpointLabel = "libredirect_invidious_instances",
+        )
+        if (libRedirectResult is ApiResult.Success) {
+            val fallbackParsed = parseLibRedirectInvidiousJson(libRedirectResult.data)
+            if (fallbackParsed.isNotEmpty()) {
+                return ApiResult.Success(fallbackParsed, ApiProviderType.INVIDIOUS)
             }
+        }
+
+        return when (primaryResult) {
+            is ApiResult.Failure -> primaryResult
+            is ApiResult.Success -> ApiResult.Failure(AppError.InvalidResponse("Could not parse Invidious instances JSON"))
         }
     }
 
@@ -168,6 +192,61 @@ class InstanceDiscoveryRepository(
                 )
             }
             parsed.distinctBy { it.baseUrl }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    internal fun parsePipedUpptimeYml(yml: String): List<ProviderInstance> {
+        val urlRegex = Regex("https://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+")
+        val results = mutableListOf<ProviderInstance>()
+        var currentName: String? = null
+        yml.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.startsWith("- name:") || trimmed.startsWith("name:")) {
+                currentName = trimmed.substringAfter("name:").trim().trim('"', '\'')
+            } else if (trimmed.startsWith("url:")) {
+                val rawUrl = urlRegex.find(trimmed)?.value?.removeSuffix("/healthcheck")
+                val normalized = UrlValidator.normalizeHttpsBaseUrl(rawUrl)
+                if (normalized != null && isValidPipedApiCandidate(normalized)) {
+                    results.add(
+                        ProviderInstance(
+                            name = currentName?.takeIf { it.isNotBlank() } ?: normalized.removePrefix("https://"),
+                            baseUrl = normalized,
+                            provider = ApiProviderType.PIPED,
+                        ),
+                    )
+                }
+                currentName = null
+            }
+        }
+        return results.distinctBy { it.baseUrl }
+    }
+
+    internal fun parseLibRedirectInvidiousJson(rawJson: String): List<ProviderInstance> {
+        return try {
+            val root = httpClient.json.parseToJsonElement(rawJson) as? JsonObject ?: return emptyList()
+            val invObj = root["invidious"] as? JsonObject ?: return emptyList()
+            val clearnet = invObj["clearnet"] as? JsonArray ?: return emptyList()
+            clearnet.mapNotNull { entry ->
+                val url = (entry as? JsonPrimitive)?.contentOrNull
+                val normalized = UrlValidator.normalizeHttpsBaseUrl(url) ?: return@mapNotNull null
+                ProviderInstance(
+                    name = normalized.removePrefix("https://"),
+                    baseUrl = normalized,
+                    provider = ApiProviderType.INVIDIOUS,
+                    capabilities = ProviderCapabilities(
+                        supportsTrending = true,
+                        supportsPopular = true,
+                        supportsShorts = true,
+                        supportsCaptionsEndpoint = true,
+                        supportsChannelTabs = true,
+                        supportsMixes = true,
+                        supportsHashtags = true,
+                        supportsResolveUrl = true,
+                    ),
+                )
+            }.distinctBy { it.baseUrl }
         } catch (_: Throwable) {
             emptyList()
         }

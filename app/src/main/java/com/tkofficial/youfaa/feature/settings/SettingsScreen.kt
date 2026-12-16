@@ -1,6 +1,7 @@
 package com.tkofficial.youfaa.feature.settings
 
 import android.content.Intent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -39,8 +40,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -93,7 +96,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .widthIn(max = dimens.contentMaxWidth)
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBars),
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .testTag("settings_list"),
             contentPadding = PaddingValues(dimens.md),
             verticalArrangement = Arrangement.spacedBy(dimens.md),
         ) {
@@ -400,16 +404,31 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary,
                         )
-                        Text(
-                            text = "${stringResource(R.string.app_name)} · ${stringResource(R.string.app_version_label)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.primary,
-                        )
-                        Text(
-                            text = "${stringResource(R.string.developer_name)} · ${stringResource(R.string.brand_name)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textPrimary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(dimens.sm),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.youfaa_brand_logo),
+                                contentDescription = stringResource(R.string.cd_profile_logo),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${stringResource(R.string.app_name)} · ${stringResource(R.string.app_version_label)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.primary,
+                                )
+                                Text(
+                                    text = "${stringResource(R.string.developer_name)} · ${stringResource(R.string.brand_name)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary,
+                                )
+                            }
+                        }
                         Text(
                             text = stringResource(R.string.settings_disclaimer),
                             style = MaterialTheme.typography.bodySmall,

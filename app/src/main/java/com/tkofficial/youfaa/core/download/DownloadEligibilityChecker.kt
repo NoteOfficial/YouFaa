@@ -41,6 +41,7 @@ class DownloadEligibilityChecker(
                     isAudioOnly = false,
                     qualityLabel = quality,
                     bitrateBps = variant.bitrate,
+                    httpHeaders = variant.httpHeaders.ifEmpty { video.httpHeaders },
                 )
             }
         }
@@ -48,7 +49,9 @@ class DownloadEligibilityChecker(
         val audioStreams = video.audioStreams
             .sortedByDescending { it.bitrate }
 
-        audioStreams.firstOrNull()?.let { audio ->
+        val seenAudioKeys = mutableSetOf<String>()
+        audioStreams.forEachIndexed { index, audio ->
+            if (seenAudioKeys.size >= 3) return@forEachIndexed
             val validatedUrl = urlNormalizer(audio.url)
             if (validatedUrl == null) {
                 sawInvalidUrl = true
@@ -56,13 +59,15 @@ class DownloadEligibilityChecker(
                 val ext = extensionForMime(audio.mimeType, defaultExt = "m4a")
                 val mime = cleanMimeType(audio.mimeType, defaultMime = "audio/mp4")
                 val kbps = (audio.bitrate / 1000).takeIf { it > 0 }
+                val dedupKey = "${kbps ?: index}_$ext"
+                if (!seenAudioKeys.add(dedupKey)) return@forEachIndexed
                 val label = when {
                     audio.qualityLabel.isNotBlank() -> "Audio · ${audio.qualityLabel} (${ext.uppercase()})"
                     kbps != null -> "Audio · ${kbps}kbps (${ext.uppercase()})"
                     else -> "Audio (${ext.uppercase()})"
                 }
                 options += DownloadOption(
-                    id = "aud_${audio.bitrate}",
+                    id = if (index == 0) "aud_${audio.bitrate}" else "aud_${audio.bitrate}_$index",
                     label = label,
                     streamUrl = validatedUrl,
                     mimeType = mime,
@@ -70,6 +75,7 @@ class DownloadEligibilityChecker(
                     isAudioOnly = true,
                     qualityLabel = audio.qualityLabel.ifBlank { kbps?.let { "${it}kbps" } ?: "Audio" },
                     bitrateBps = audio.bitrate,
+                    httpHeaders = audio.httpHeaders.ifEmpty { video.httpHeaders },
                 )
             }
         }

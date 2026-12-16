@@ -1,9 +1,21 @@
 package com.tkofficial.youfaa.feature.player
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.os.Handler
+import android.os.Looper
 import android.text.format.Formatter
+import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +45,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
@@ -42,6 +55,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -70,10 +84,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,9 +100,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -93,6 +114,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.tkofficial.youfaa.core.database.LocalLibraryRepository
+import com.tkofficial.youfaa.core.designsystem.LocalAppPreferences
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaColors
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaDimens
 import com.tkofficial.youfaa.core.designsystem.LocalYouFaaMotion
@@ -105,6 +127,9 @@ import com.tkofficial.youfaa.core.model.DownloadOption
 import com.tkofficial.youfaa.core.model.DownloadStatus
 import com.tkofficial.youfaa.core.model.DownloadUnavailableReason
 import com.tkofficial.youfaa.core.model.Video
+import com.tkofficial.youfaa.core.network.InnertubeFallbackExtractor
+import com.tkofficial.youfaa.core.network.UnifiedVideoRepository
+import com.tkofficial.youfaa.core.network.YouFaaHttpClient
 import com.tkofficial.youfaa.core.network.mapper.ApiErrorMapper
 import com.tkofficial.youfaa.core.ui.components.ChannelAvatar
 import com.tkofficial.youfaa.core.ui.components.ErrorState
@@ -240,6 +265,7 @@ fun VideoPlayerOverlay(
     playerController: YouFaaPlayerController,
     localLibraryRepository: LocalLibraryRepository,
     downloadRepository: DownloadRepository? = null,
+    videoRepository: UnifiedVideoRepository? = null,
     isInPipMode: Boolean,
     canEnterPip: Boolean,
     onEnterPip: () -> Unit,
@@ -254,6 +280,7 @@ fun VideoPlayerOverlay(
     val colors = LocalYouFaaColors.current
     val dimens = LocalYouFaaDimens.current
     val motion = LocalYouFaaMotion.current
+    val prefs = LocalAppPreferences.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -266,10 +293,50 @@ fun VideoPlayerOverlay(
     var showPlaylistSheet by remember { mutableStateOf(false) }
     var showDownloadSheet by remember { mutableStateOf(false) }
     var selectedDownloadOption by remember(video.id) { mutableStateOf<DownloadOption?>(null) }
+    var resolvedDownloadVideo by remember(video.id) { mutableStateOf(video) }
+    var isResolvingDownload by remember(video.id) { mutableStateOf(false) }
+    var downloadResolveNonce by remember(video.id) { mutableIntStateOf(0) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     val eligibilityChecker = remember { DownloadEligibilityChecker() }
-    val downloadEligibility = remember(video) { eligibilityChecker.evaluate(video) }
+    LaunchedEffect(video) {
+        if (video.videoStreams.isNotEmpty() || video.audioStreams.isNotEmpty() ||
+            (resolvedDownloadVideo.videoStreams.isEmpty() && resolvedDownloadVideo.audioStreams.isEmpty())
+        ) {
+            resolvedDownloadVideo = video
+        }
+    }
+    LaunchedEffect(showDownloadSheet, state.isLoadingStream, video.id, downloadResolveNonce) {
+        if (!showDownloadSheet) return@LaunchedEffect
+        val currentCandidate = if (video.videoStreams.isNotEmpty() || video.audioStreams.isNotEmpty()) {
+            video
+        } else {
+            resolvedDownloadVideo
+        }
+        val currentCheck = eligibilityChecker.evaluate(currentCandidate)
+        if (currentCheck is DownloadEligibility.Eligible) {
+            resolvedDownloadVideo = currentCandidate
+            isResolvingDownload = false
+            return@LaunchedEffect
+        }
+        if (currentCandidate.isLive) {
+            isResolvingDownload = false
+            return@LaunchedEffect
+        }
+        if (!state.isLoadingStream && videoRepository != null) {
+            isResolvingDownload = true
+            val resolved = videoRepository.resolveDownloadableVideo(prefs, currentCandidate)
+            resolvedDownloadVideo = resolved
+            val resolvedCheck = eligibilityChecker.evaluate(resolved)
+            if (resolvedCheck is DownloadEligibility.Eligible && selectedDownloadOption == null) {
+                selectedDownloadOption = resolvedCheck.options.firstOrNull()
+            }
+            isResolvingDownload = false
+        }
+    }
+    val downloadEligibility = remember(resolvedDownloadVideo) {
+        eligibilityChecker.evaluate(resolvedDownloadVideo)
+    }
     val videoDownloads by (downloadRepository?.observeForVideo(video.id) ?: flowOf(emptyList()))
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val downloadSpeeds by (downloadRepository?.downloadSpeedsBytesPerSec ?: flowOf(emptyMap()))
@@ -348,86 +415,145 @@ fun VideoPlayerOverlay(
         Box(
             modifier = videoAreaModifier
                 .background(colors.playerBackground)
-                .clickable { controlsVisible = !controlsVisible },
+                .then(
+                    if (state.isWebEmbedFallback) {
+                        Modifier
+                    } else {
+                        Modifier.clickable { controlsVisible = !controlsVisible }
+                    },
+                ),
         ) {
-            ExoPlayerSurface(
-                playerController = playerController,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            if (state.isAudioOnly) {
-                Box(
+            if (state.isWebEmbedFallback) {
+                YouTubeEmbedFallbackSurface(
+                    videoId = video.id,
+                    onPlaybackChanged = playerController::onWebEmbedPlaybackChanged,
+                    onFailed = playerController::onWebEmbedFailed,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                IconButton(
+                    onClick = {
+                        if (state.isFullscreen) {
+                            playerController.setFullscreen(false)
+                        } else {
+                            playerController.collapseToMiniPlayer()
+                        }
+                    },
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(colors.playerBackground),
-                    contentAlignment = Alignment.Center,
+                        .align(Alignment.TopStart)
+                        .padding(dimens.sm)
+                        .size(48.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                        .testTag("player_collapse_button"),
                 ) {
-                    if (!video.thumbnailUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = video.thumbnailUrl,
-                            contentDescription = stringResource(R.string.cd_video_thumbnail, video.title),
-                            contentScale = ContentScale.Crop,
-                            alpha = 0.25f,
-                            modifier = Modifier.fillMaxSize(),
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = Color.White,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(dimens.sm),
+                    horizontalArrangement = Arrangement.spacedBy(dimens.xs),
+                ) {
+                    IconButton(
+                        onClick = playerController::retryActive,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .testTag("player_retry_native_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.action_retry),
+                            tint = Color.White,
                         )
                     }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(dimens.md),
+                    IconButton(
+                        onClick = { playerController.setFullscreen(!state.isFullscreen) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .testTag("player_fullscreen_button"),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .softInsetSurface(
-                                    colors = colors,
-                                    shape = RoundedCornerShape(28.dp),
-                                    containerColor = colors.surface.copy(alpha = 0.85f),
-                                    cornerRadius = 28.dp,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Headphones,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.player_audio_only_badge),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
+                        Icon(
+                            imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(
+                                if (state.isFullscreen) R.string.cd_fullscreen_exit else R.string.cd_fullscreen_enter,
+                            ),
+                            tint = Color.White,
                         )
                     }
                 }
-            }
-
-            if (state.isLoadingStream || state.isBuffering) {
-                ScallopedStarburstLoader(
-                    size = YouFaaLoaderSize.MEDIUM,
-                    modifier = Modifier.align(Alignment.Center),
+            } else {
+                ExoPlayerSurface(
+                    playerController = playerController,
+                    modifier = Modifier.fillMaxSize(),
                 )
-            }
 
-            androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible,
-                enter = fadeIn(motion.fastTween()),
-                exit = fadeOut(motion.fastTween()),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.44f))
-                        .padding(dimens.sm),
-                ) {
-                    Row(
+                if (state.isAudioOnly) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .fillMaxSize()
+                            .background(colors.playerBackground),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!video.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = video.thumbnailUrl,
+                                contentDescription = stringResource(R.string.cd_video_thumbnail, video.title),
+                                contentScale = ContentScale.Crop,
+                                alpha = 0.25f,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(dimens.md),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .softInsetSurface(
+                                        colors = colors,
+                                        shape = RoundedCornerShape(28.dp),
+                                        containerColor = colors.surface.copy(alpha = 0.85f),
+                                        cornerRadius = 28.dp,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.player_audio_only_badge),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+
+                if ((state.isLoadingStream || state.isBuffering) && state.error == null) {
+                    ScallopedStarburstLoader(
+                        size = YouFaaLoaderSize.MEDIUM,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                state.error?.takeIf { !state.isLoadingStream }?.let { err ->
+                    val failure = ApiErrorMapper.toAppFailure(err)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .padding(dimens.sm),
                     ) {
                         IconButton(
                             onClick = {
@@ -438,6 +564,7 @@ fun VideoPlayerOverlay(
                                 }
                             },
                             modifier = Modifier
+                                .align(Alignment.TopStart)
                                 .size(48.dp)
                                 .testTag("player_collapse_button"),
                         ) {
@@ -447,202 +574,269 @@ fun VideoPlayerOverlay(
                                 tint = Color.White,
                             )
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (canEnterPip) {
-                                IconButton(
-                                    onClick = onEnterPip,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("player_pip_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PictureInPictureAlt,
-                                        contentDescription = stringResource(R.string.player_pip),
-                                        tint = Color.White,
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { showQualitySheet = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("player_quality_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.HighQuality,
-                                    contentDescription = stringResource(R.string.player_quality),
-                                    tint = Color.White,
-                                )
-                            }
-                            if (video.audioStreams.size > 1) {
-                                IconButton(
-                                    onClick = { showAudioSheet = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("player_audio_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = stringResource(R.string.player_audio),
-                                        tint = Color.White,
-                                    )
-                                }
-                            }
-                            if (video.captions.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { showCaptionSheet = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("player_captions_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ClosedCaption,
-                                        contentDescription = stringResource(R.string.player_captions),
-                                        tint = if (state.selectedCaption != null) colors.primary else Color.White,
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { showSpeedSheet = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("player_speed_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Speed,
-                                    contentDescription = stringResource(R.string.player_speed),
-                                    tint = Color.White,
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = playerController::playPreviousInQueue,
+                        Column(
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_previous_button"),
+                                .align(Alignment.Center)
+                                .padding(horizontal = dimens.md),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(dimens.xs),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = stringResource(R.string.cd_previous_video),
-                                tint = Color.White,
-                            )
-                        }
-                        IconButton(
-                            onClick = { playerController.seekRelative(-10_000L) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_replay_10_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Replay10,
-                                contentDescription = stringResource(R.string.cd_replay_10s),
-                                tint = Color.White,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .softRaisedSurface(
-                                    colors = colors,
-                                    shape = RoundedCornerShape(28.dp),
-                                    containerColor = colors.primary,
-                                    cornerRadius = 28.dp,
-                                )
-                                .clickable { playerController.togglePlayPause() }
-                                .testTag("player_play_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (state.isPlaying) R.string.cd_pause_control else R.string.cd_play_control,
-                                ),
-                                tint = colors.onPrimary,
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = stringResource(failure.titleRes),
+                                tint = colors.error,
                                 modifier = Modifier.size(30.dp),
                             )
-                        }
-                        IconButton(
-                            onClick = { playerController.seekRelative(10_000L) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_forward_10_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Forward10,
-                                contentDescription = stringResource(R.string.cd_forward_10s),
-                                tint = Color.White,
+                            Text(
+                                text = stringResource(failure.titleRes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
                             )
-                        }
-                        IconButton(
-                            onClick = playerController::playNextInQueue,
-                            enabled = state.queueIndex + 1 in state.queue.indices,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_next_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = stringResource(R.string.cd_next_video),
-                                tint = if (state.queueIndex + 1 in state.queue.indices) Color.White else Color.White.copy(alpha = 0.4f),
+                            SoftButton(
+                                text = stringResource(R.string.action_retry),
+                                leadingIcon = Icons.Rounded.Refresh,
+                                onClick = playerController::retryActive,
+                                modifier = Modifier.testTag("player_retry_overlay_button"),
                             )
                         }
                     }
+                }
 
-                    Row(
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = controlsVisible && state.error == null,
+                    enter = fadeIn(motion.fastTween()),
+                    exit = fadeOut(motion.fastTween()),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.44f))
+                            .padding(dimens.sm),
                     ) {
-                        Text(
-                            text = formatDuration(state.positionMs / 1000L),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                        val durationFloat = state.durationMs.coerceAtLeast(1L).toFloat()
-                        Slider(
-                            value = (state.positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(0L))).toFloat(),
-                            onValueChange = { playerController.seekTo(it.toLong()) },
-                            valueRange = 0f..durationFloat,
-                            enabled = !video.isLive && state.durationMs > 0L,
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.primary,
-                                activeTrackColor = colors.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                            ),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = if (video.isLive) {
-                                stringResource(R.string.player_live)
-                            } else {
-                                formatDuration(state.durationMs / 1000L)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (video.isLive) colors.error else Color.White,
-                        )
-                        IconButton(
-                            onClick = { playerController.setFullscreen(!state.isFullscreen) },
+                        Row(
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("player_fullscreen_button"),
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = stringResource(
-                                    if (state.isFullscreen) R.string.cd_fullscreen_exit else R.string.cd_fullscreen_enter,
-                                ),
-                                tint = Color.White,
+                            IconButton(
+                                onClick = {
+                                    if (state.isFullscreen) {
+                                        playerController.setFullscreen(false)
+                                    } else {
+                                        playerController.collapseToMiniPlayer()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_collapse_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.action_back),
+                                    tint = Color.White,
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (canEnterPip) {
+                                    IconButton(
+                                        onClick = onEnterPip,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("player_pip_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PictureInPictureAlt,
+                                            contentDescription = stringResource(R.string.player_pip),
+                                            tint = Color.White,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showQualitySheet = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("player_quality_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.HighQuality,
+                                        contentDescription = stringResource(R.string.player_quality),
+                                        tint = Color.White,
+                                    )
+                                }
+                                if (video.audioStreams.size > 1) {
+                                    IconButton(
+                                        onClick = { showAudioSheet = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("player_audio_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GraphicEq,
+                                            contentDescription = stringResource(R.string.player_audio),
+                                            tint = Color.White,
+                                        )
+                                    }
+                                }
+                                if (video.captions.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { showCaptionSheet = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("player_captions_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ClosedCaption,
+                                            contentDescription = stringResource(R.string.player_captions),
+                                            tint = if (state.selectedCaption != null) colors.primary else Color.White,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showSpeedSheet = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("player_speed_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Speed,
+                                        contentDescription = stringResource(R.string.player_speed),
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = playerController::playPreviousInQueue,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_previous_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = stringResource(R.string.cd_previous_video),
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = { playerController.seekRelative(-10_000L) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_replay_10_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Replay10,
+                                    contentDescription = stringResource(R.string.cd_replay_10s),
+                                    tint = Color.White,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .softRaisedSurface(
+                                        colors = colors,
+                                        shape = RoundedCornerShape(28.dp),
+                                        containerColor = colors.primary,
+                                        cornerRadius = 28.dp,
+                                    )
+                                    .clickable { playerController.togglePlayPause() }
+                                    .testTag("player_play_button"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (state.isPlaying) R.string.cd_pause_control else R.string.cd_play_control,
+                                    ),
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { playerController.seekRelative(10_000L) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_forward_10_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Forward10,
+                                    contentDescription = stringResource(R.string.cd_forward_10s),
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = playerController::playNextInQueue,
+                                enabled = state.queueIndex + 1 in state.queue.indices,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_next_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = stringResource(R.string.cd_next_video),
+                                    tint = if (state.queueIndex + 1 in state.queue.indices) Color.White else Color.White.copy(alpha = 0.4f),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(state.positionMs / 1000L),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
                             )
+                            val durationFloat = state.durationMs.coerceAtLeast(1L).toFloat()
+                            Slider(
+                                value = (state.positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(0L))).toFloat(),
+                                onValueChange = { playerController.seekTo(it.toLong()) },
+                                valueRange = 0f..durationFloat,
+                                enabled = !video.isLive && state.durationMs > 0L,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.primary,
+                                    activeTrackColor = colors.primary,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (video.isLive) {
+                                    stringResource(R.string.player_live)
+                                } else {
+                                    formatDuration(state.durationMs / 1000L)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (video.isLive) colors.error else Color.White,
+                            )
+                            IconButton(
+                                onClick = { playerController.setFullscreen(!state.isFullscreen) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("player_fullscreen_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                    contentDescription = stringResource(
+                                        if (state.isFullscreen) R.string.cd_fullscreen_exit else R.string.cd_fullscreen_enter,
+                                    ),
+                                    tint = Color.White,
+                                )
+                            }
                         }
                     }
                 }
@@ -650,27 +844,31 @@ fun VideoPlayerOverlay(
         }
 
         if (!state.isFullscreen) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentAlignment = Alignment.TopCenter,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                state.error?.takeIf { !state.isLoadingStream }?.let { err ->
+                    ErrorState(
+                        failure = ApiErrorMapper.toAppFailure(err),
+                        onRetry = playerController::retryActive,
+                        modifier = Modifier
+                            .widthIn(max = dimens.contentMaxWidth)
+                            .padding(horizontal = dimens.md, vertical = dimens.xs)
+                            .testTag("player_details_error_state"),
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .widthIn(max = dimens.contentMaxWidth)
-                        .fillMaxSize(),
+                        .fillMaxWidth()
+                        .weight(1f),
                     contentPadding = PaddingValues(dimens.md),
                     verticalArrangement = Arrangement.spacedBy(dimens.md),
                 ) {
-                    state.error?.let { err ->
-                        item(key = "player_error") {
-                            ErrorState(
-                                failure = ApiErrorMapper.toAppFailure(err),
-                                onRetry = playerController::retryActive,
-                            )
-                        }
-                    }
 
                     item(key = "player_details") {
                         SoftCard(contentPadding = PaddingValues(dimens.md)) {
@@ -1091,77 +1289,112 @@ fun VideoPlayerOverlay(
             onDismissRequest = { showDownloadSheet = false },
             title = stringResource(R.string.download_sheet_title),
         ) {
-            when (val eligibility = downloadEligibility) {
-                is DownloadEligibility.Unavailable -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .softInsetSurface(
-                                colors = colors,
-                                shape = RoundedCornerShape(dimens.radiusMedium),
-                                cornerRadius = dimens.radiusMedium,
-                            )
-                            .padding(dimens.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(dimens.sm),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = colors.warning,
+            if (state.isLoadingStream || isResolvingDownload) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .softInsetSurface(
+                            colors = colors,
+                            shape = RoundedCornerShape(dimens.radiusMedium),
+                            cornerRadius = dimens.radiusMedium,
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.download_unavailable_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.textPrimary,
-                            )
-                            val reasonRes = when (eligibility.reason) {
-                                DownloadUnavailableReason.LIVE_STREAM -> R.string.download_reason_live
-                                DownloadUnavailableReason.HLS_OR_DASH_ONLY -> R.string.download_reason_hls_dash_only
-                                DownloadUnavailableReason.NO_DIRECT_STREAM -> R.string.download_reason_no_direct_stream
-                                DownloadUnavailableReason.INVALID_URL -> R.string.download_reason_invalid_url
+                        .padding(dimens.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(dimens.sm),
+                ) {
+                    ScallopedStarburstLoader(size = YouFaaLoaderSize.SMALL)
+                    Text(
+                        text = stringResource(R.string.download_resolving),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
+                    )
+                }
+            } else {
+                when (val eligibility = downloadEligibility) {
+                    is DownloadEligibility.Unavailable -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .softInsetSurface(
+                                    colors = colors,
+                                    shape = RoundedCornerShape(dimens.radiusMedium),
+                                    cornerRadius = dimens.radiusMedium,
+                                )
+                                .padding(dimens.md),
+                            verticalArrangement = Arrangement.spacedBy(dimens.sm),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(dimens.sm),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = colors.warning,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.download_unavailable_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.textPrimary,
+                                    )
+                                    val reasonRes = when (eligibility.reason) {
+                                        DownloadUnavailableReason.LIVE_STREAM -> R.string.download_reason_live
+                                        DownloadUnavailableReason.HLS_OR_DASH_ONLY -> R.string.download_reason_hls_dash_only
+                                        DownloadUnavailableReason.NO_DIRECT_STREAM -> R.string.download_reason_no_direct_stream
+                                        DownloadUnavailableReason.INVALID_URL -> R.string.download_reason_invalid_url
+                                    }
+                                    Text(
+                                        text = stringResource(reasonRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                }
                             }
-                            Text(
-                                text = stringResource(reasonRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                            )
+                            if (eligibility.reason != DownloadUnavailableReason.LIVE_STREAM && videoRepository != null) {
+                                SoftButton(
+                                    text = stringResource(R.string.action_retry),
+                                    leadingIcon = Icons.Rounded.Refresh,
+                                    onClick = { downloadResolveNonce++ },
+                                    variant = SoftButtonVariant.TONAL,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
-                }
 
-                is DownloadEligibility.Eligible -> {
-                    Text(
-                        text = stringResource(R.string.download_rights_notice),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                    eligibility.options.forEach { option ->
-                        val chosen = selectedDownloadOption?.id == option.id
+                    is DownloadEligibility.Eligible -> {
+                        Text(
+                            text = stringResource(R.string.download_rights_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        eligibility.options.forEach { option ->
+                            val chosen = selectedDownloadOption?.id == option.id
+                            SoftButton(
+                                text = option.label,
+                                onClick = { selectedDownloadOption = option },
+                                variant = if (chosen) SoftButtonVariant.PRIMARY else SoftButtonVariant.SECONDARY,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        val activeOption = selectedDownloadOption ?: eligibility.options.first()
+                        val startedText = stringResource(R.string.download_started, activeOption.qualityLabel)
                         SoftButton(
-                            text = option.label,
-                            onClick = { selectedDownloadOption = option },
-                            variant = if (chosen) SoftButtonVariant.PRIMARY else SoftButtonVariant.SECONDARY,
-                            modifier = Modifier.fillMaxWidth(),
+                            text = stringResource(R.string.download_confirm_start),
+                            leadingIcon = Icons.Rounded.Download,
+                            onClick = {
+                                showDownloadSheet = false
+                                scope.launch {
+                                    downloadRepository.enqueueDownload(resolvedDownloadVideo, activeOption)
+                                    onShowMessage(startedText)
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("confirm_download_button"),
                         )
                     }
-                    val activeOption = selectedDownloadOption ?: eligibility.options.first()
-                    val startedText = stringResource(R.string.download_started, activeOption.qualityLabel)
-                    SoftButton(
-                        text = stringResource(R.string.download_confirm_start),
-                        leadingIcon = Icons.Rounded.Download,
-                        onClick = {
-                            showDownloadSheet = false
-                            scope.launch {
-                                downloadRepository.enqueueDownload(video, activeOption)
-                                onShowMessage(startedText)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("confirm_download_button"),
-                    )
                 }
             }
         }
@@ -1176,7 +1409,9 @@ private fun ExoPlayerSurface(
 ) {
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            val inflated = LayoutInflater.from(ctx)
+                .inflate(R.layout.youfaa_player_view, null, false) as PlayerView
+            inflated.apply {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 layoutParams = ViewGroup.LayoutParams(
@@ -1191,6 +1426,223 @@ private fun ExoPlayerSurface(
                 view.player = playerController.exoPlayer
             }
         },
+        modifier = modifier,
+    )
+}
+
+private class YouTubeEmbedBridge(
+    private val mainHandler: Handler,
+    private val onPlaybackChanged: (Boolean) -> Unit,
+    private val onFailed: () -> Unit,
+) {
+    @JavascriptInterface
+    fun onEmbedPlayingChanged(playing: Boolean) {
+        mainHandler.post { onPlaybackChanged(playing) }
+    }
+
+    @JavascriptInterface
+    fun onEmbedError() {
+        mainHandler.post { onFailed() }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun YouTubeEmbedFallbackSurface(
+    videoId: String,
+    onPlaybackChanged: (Boolean) -> Unit,
+    onFailed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!InnertubeFallbackExtractor.CANONICAL_YOUTUBE_ID_REGEX.matches(videoId)) {
+        DisposableEffect(videoId) {
+            onFailed()
+            onDispose {}
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnPlaybackChanged by rememberUpdatedState(onPlaybackChanged)
+    val latestOnFailed by rememberUpdatedState(onFailed)
+
+    val webView = remember(videoId) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val bridge = YouTubeEmbedBridge(
+            mainHandler = mainHandler,
+            onPlaybackChanged = { latestOnPlaybackChanged(it) },
+            onFailed = { latestOnFailed() },
+        )
+        WebView(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                allowFileAccess = false
+                allowContentAccess = false
+                setSupportMultipleWindows(false)
+                userAgentString = YouFaaHttpClient.MOBILE_CHROME_USER_AGENT
+            }
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(bridge, "YouFaaEmbedBridge")
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url ?: return true
+                    if (!url.scheme.equals("https", ignoreCase = true)) return true
+                    val host = url.host?.lowercase().orEmpty()
+                    if (!request.isForMainFrame) {
+                        return false
+                    }
+                    if (host == "com.tkofficial.youfaa") {
+                        return false
+                    }
+                    val isAllowedHost = host == "www.youtube.com" ||
+                        host == "youtube.com" ||
+                        host == "m.youtube.com" ||
+                        host == "www.youtube-nocookie.com" ||
+                        host == "youtube-nocookie.com"
+                    val path = url.path.orEmpty()
+                    return !(isAllowedHost && path.startsWith("/embed/"))
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        latestOnFailed()
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                        latestOnFailed()
+                    }
+                }
+            }
+            val appOrigin = "https://com.tkofficial.youfaa"
+            val html = """
+                <!DOCTYPE html>
+                <html>
+                <head>
+                  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+                  <meta name="referrer" content="strict-origin-when-cross-origin"/>
+                  <style>
+                    html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+                    iframe { width:100%; height:100%; border:0; display:block; }
+                  </style>
+                </head>
+                <body>
+                  <iframe id="yf-player"
+                    src="https://www.youtube-nocookie.com/embed/$videoId?enablejsapi=1&playsinline=1&autoplay=1&rel=0&modestbranding=1&origin=https%3A%2F%2Fcom.tkofficial.youfaa"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                    allowfullscreen></iframe>
+                  <script>
+                    (function() {
+                      var ready = false;
+                      var failed = false;
+                      function notifyFail() {
+                        if (failed) return;
+                        failed = true;
+                        try { YouFaaEmbedBridge.onEmbedError(); } catch (e) {}
+                      }
+                      var frame = document.getElementById('yf-player');
+                      if (frame) {
+                        frame.addEventListener('load', function() { ready = true; });
+                      }
+                      window.addEventListener('message', function(ev) {
+                        try {
+                          if (!ev || !ev.origin || ev.origin.indexOf('youtube') === -1) return;
+                          var data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+                          if (!data) return;
+                          if (data.event === 'onReady' || data.event === 'initialDelivery') {
+                            ready = true;
+                          } else if (data.event === 'onError') {
+                            notifyFail();
+                          } else if (data.event === 'onStateChange' || (data.event === 'infoDelivery' && data.info && typeof data.info.playerState === 'number')) {
+                            ready = true;
+                            var st = data.event === 'onStateChange' ? data.info : data.info.playerState;
+                            if (st === 1) YouFaaEmbedBridge.onEmbedPlayingChanged(true);
+                            else if (st === 0 || st === 2) YouFaaEmbedBridge.onEmbedPlayingChanged(false);
+                          }
+                        } catch (e) {}
+                      });
+                      window.onYouTubeIframeAPIReady = function() {
+                        try {
+                          new YT.Player('yf-player', {
+                            events: {
+                              onReady: function(ev) {
+                                ready = true;
+                                try { ev.target.playVideo(); } catch (e) {}
+                              },
+                              onStateChange: function(ev) {
+                                ready = true;
+                                if (ev.data === 1) YouFaaEmbedBridge.onEmbedPlayingChanged(true);
+                                else if (ev.data === 0 || ev.data === 2) YouFaaEmbedBridge.onEmbedPlayingChanged(false);
+                              },
+                              onError: function() { notifyFail(); }
+                            }
+                          });
+                        } catch (e) {}
+                      };
+                      var s = document.createElement('script');
+                      s.src = 'https://www.youtube.com/iframe_api';
+                      document.head.appendChild(s);
+                      setTimeout(function() {
+                        if (!ready && !failed) notifyFail();
+                      }, 12000);
+                    })();
+                  </script>
+                </body>
+                </html>
+            """.trimIndent()
+            loadDataWithBaseURL("$appOrigin/", html, "text/html", "utf-8", null)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, webView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    webView.onPause()
+                    latestOnPlaybackChanged(false)
+                }
+                Lifecycle.Event.ON_RESUME -> webView.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.removeJavascriptInterface("YouFaaEmbedBridge")
+            webView.onPause()
+            webView.destroy()
+        }
+    }
+
+    AndroidView(
+        factory = { webView },
         modifier = modifier,
     )
 }

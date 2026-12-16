@@ -1,5 +1,6 @@
 package com.tkofficial.youfaa.feature.shorts
 
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -71,15 +74,19 @@ import com.tkofficial.youfaa.core.designsystem.LocalYouFaaDimens
 import com.tkofficial.youfaa.core.model.ApiResult
 import com.tkofficial.youfaa.core.model.UiState
 import com.tkofficial.youfaa.core.model.Video
+import com.tkofficial.youfaa.core.network.InnertubeFallbackExtractor
 import com.tkofficial.youfaa.core.network.UnifiedVideoRepository
 import com.tkofficial.youfaa.core.ui.components.ChannelAvatar
 import com.tkofficial.youfaa.core.ui.components.EmptyState
 import com.tkofficial.youfaa.core.ui.components.ErrorState
 import com.tkofficial.youfaa.core.ui.components.LoadingSkeleton
 import com.tkofficial.youfaa.core.ui.components.ScallopedStarburstLoader
+import com.tkofficial.youfaa.core.ui.components.SoftButton
 import com.tkofficial.youfaa.core.ui.components.SoftIconButton
 import com.tkofficial.youfaa.core.ui.components.YouFaaLoaderSize
 import com.tkofficial.youfaa.core.util.ShareHelper
+import com.tkofficial.youfaa.feature.player.YouTubeEmbedFallbackSurface
+import com.tkofficial.youfaa.player.YouFaaAudioFocusHelper
 import com.tkofficial.youfaa.player.YouFaaExoPlayerStore
 
 @OptIn(UnstableApi::class)
@@ -194,35 +201,72 @@ fun ShortsScreen(
                             .setMediaSourceFactory(
                                 DefaultMediaSourceFactory(YouFaaExoPlayerStore.getHttpDataSourceFactory()),
                             )
-                            .setAudioAttributes(audioAttributes, true)
+                            .setAudioAttributes(audioAttributes, false)
                             .setHandleAudioBecomingNoisy(true)
                             .build()
                             .apply { repeatMode = Player.REPEAT_MODE_ONE }
                     }
+                    val shortsAudioFocus = remember(shortsPlayer) {
+                        YouFaaAudioFocusHelper(
+                            context = context.applicationContext,
+                            onPauseRequested = { shortsPlayer.pause() },
+                            onResumeRequested = {
+                                if (shouldPlay && shortsPlayer.mediaItemCount > 0) {
+                                    shortsPlayer.play()
+                                }
+                            },
+                            onDuckChanged = { ducked ->
+                                shortsPlayer.volume = if (ducked) 0.3f else 1.0f
+                            },
+                        )
+                    }
 
                     DisposableEffect(Unit) {
                         onDispose {
+                            shortsAudioFocus.abandonFocus()
                             shortsPlayer.release()
-                        }
-                    }
-
-                    LaunchedEffect(shouldPlay) {
-                        if (!shouldPlay) {
-                            shortsPlayer.pause()
-                        } else if (shortsPlayer.mediaItemCount > 0) {
-                            shortsPlayer.play()
                         }
                     }
 
                     val currentShort = shorts.getOrNull(pagerState.currentPage)
                     var resolvedShort by remember(currentShort?.id) { mutableStateOf<Video?>(null) }
                     var streamFailed by remember(currentShort?.id) { mutableStateOf(false) }
+                    var useWebEmbed by remember(currentShort?.id) { mutableStateOf(false) }
+                    var isResolvingShort by remember(currentShort?.id) { mutableStateOf(false) }
+                    var isBuffering by remember(currentShort?.id) { mutableStateOf(false) }
+                    var isPlaying by remember(currentShort?.id) { mutableStateOf(false) }
+                    var isPausedByUser by remember(currentShort?.id) { mutableStateOf(false) }
+                    var reloadNonce by remember(currentShort?.id) { mutableIntStateOf(0) }
                     val triedShortUrls = remember(currentShort?.id) { mutableSetOf<String>() }
                     var triedDirectFallback by remember(currentShort?.id) { mutableStateOf(false) }
                     val coroutineScope = rememberCoroutineScope()
 
+                    LaunchedEffect(shouldPlay, useWebEmbed) {
+                        if (!shouldPlay || useWebEmbed) {
+                            shortsPlayer.pause()
+                            shortsAudioFocus.abandonFocus()
+                        } else if (shortsPlayer.mediaItemCount > 0 && !isPausedByUser) {
+                            shortsAudioFocus.requestFocus()
+                            shortsPlayer.play()
+                        }
+                    }
+
+                    fun activateEmbedOrFail(videoId: String?) {
+                        shortsPlayer.stop()
+                        shortsPlayer.clearMediaItems()
+                        isResolvingShort = false
+                        isBuffering = false
+                        isPlaying = false
+                        if (videoId != null && InnertubeFallbackExtractor.CANONICAL_YOUTUBE_ID_REGEX.matches(videoId)) {
+                            useWebEmbed = true
+                            streamFailed = false
+                        } else {
+                            useWebEmbed = false
+                            streamFailed = true
+                        }
+                    }
+
                     fun prepareShortDetail(detailed: Video): Boolean {
-                        val httpFactory = YouFaaExoPlayerStore.getHttpDataSourceFactory()
                         val muxed = detailed.videoStreams.firstOrNull {
                             !it.videoOnly && !it.isHls && !it.isDash && triedShortUrls.add(it.url)
                         }
@@ -232,82 +276,149 @@ fun ShortsScreen(
                         }
                         val audio = detailed.audioStreams.firstOrNull()
 
+                        val headers = muxed?.httpHeaders?.takeIf { it.isNotEmpty() }
+                            ?: videoOnly?.httpHeaders?.takeIf { it.isNotEmpty() }
+                            ?: audio?.httpHeaders?.takeIf { it.isNotEmpty() }
+                            ?: detailed.httpHeaders
+                        val httpFactory = YouFaaExoPlayerStore.createHttpDataSourceFactory(headers)
+                        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+
                         when {
                             muxed != null -> {
-                                shortsPlayer.setMediaItem(MediaItem.fromUri(muxed.url))
-                            }
-                            !hls.isNullOrBlank() && triedShortUrls.add("hls:$hls") -> {
-                                shortsPlayer.setMediaItem(
-                                    MediaItem.Builder()
-                                        .setUri(hls)
-                                        .setMimeType(MimeTypes.APPLICATION_M3U8)
-                                        .build(),
+                                shortsPlayer.setMediaSource(
+                                    mediaSourceFactory.createMediaSource(MediaItem.fromUri(muxed.url)),
                                 )
                             }
+                            !hls.isNullOrBlank() && triedShortUrls.add("hls:$hls") -> {
+                                val item = MediaItem.Builder()
+                                    .setUri(hls)
+                                    .setMimeType(MimeTypes.APPLICATION_M3U8)
+                                    .build()
+                                shortsPlayer.setMediaSource(mediaSourceFactory.createMediaSource(item))
+                            }
                             videoOnly != null && audio != null -> {
-                                val vs = DefaultMediaSourceFactory(httpFactory)
-                                    .createMediaSource(MediaItem.fromUri(videoOnly.url))
+                                val vs = mediaSourceFactory.createMediaSource(MediaItem.fromUri(videoOnly.url))
                                 val aus = ProgressiveMediaSource.Factory(httpFactory)
                                     .createMediaSource(MediaItem.fromUri(audio.url))
                                 shortsPlayer.setMediaSource(MergingMediaSource(vs, aus))
                             }
                             else -> return false
                         }
+                        if (shouldPlay && !isPausedByUser) {
+                            shortsAudioFocus.requestFocus()
+                        }
                         shortsPlayer.prepare()
-                        shortsPlayer.playWhenReady = shouldPlay
+                        shortsPlayer.playWhenReady = shouldPlay && !isPausedByUser
+                        if (shouldPlay && !isPausedByUser) {
+                            shortsPlayer.play()
+                        }
                         return true
                     }
 
-                    DisposableEffect(shortsPlayer, currentShort?.id) {
-                        val errListener = object : Player.Listener {
-                            override fun onPlayerError(error: PlaybackException) {
-                                val detail = resolvedShort ?: return
-                                if (prepareShortDetail(detail)) return
-                                if (!triedDirectFallback) {
-                                    triedDirectFallback = true
-                                    coroutineScope.launch {
-                                        val fallback = videoRepository.getDirectFallbackVideo(prefs, detail.id)
-                                        if (fallback is ApiResult.Success) {
-                                            resolvedShort = fallback.data
-                                            if (!prepareShortDetail(fallback.data)) {
-                                                streamFailed = true
-                                            }
-                                        } else {
-                                            streamFailed = true
-                                        }
+                    fun tryNextOrEmbedFallback(detail: Video?, targetId: String?) {
+                        if (detail != null && prepareShortDetail(detail)) return
+                        if (!triedDirectFallback && targetId != null) {
+                            triedDirectFallback = true
+                            isResolvingShort = true
+                            coroutineScope.launch {
+                                val fallback = videoRepository.getDirectFallbackVideo(prefs, targetId)
+                                isResolvingShort = false
+                                if (fallback is ApiResult.Success) {
+                                    resolvedShort = fallback.data
+                                    if (!prepareShortDetail(fallback.data)) {
+                                        activateEmbedOrFail(targetId)
                                     }
                                 } else {
-                                    streamFailed = true
+                                    activateEmbedOrFail(targetId)
                                 }
                             }
+                        } else {
+                            activateEmbedOrFail(targetId)
                         }
-                        shortsPlayer.addListener(errListener)
-                        onDispose { shortsPlayer.removeListener(errListener) }
                     }
 
-                    LaunchedEffect(currentShort?.id, shouldPlay) {
+                    DisposableEffect(shortsPlayer, currentShort?.id) {
+                        val playerListener = object : Player.Listener {
+                            override fun onIsPlayingChanged(playing: Boolean) {
+                                isPlaying = playing
+                                if (playing) {
+                                    isBuffering = false
+                                }
+                            }
+
+                            override fun onPlaybackStateChanged(playbackState: Int) {
+                                isBuffering = playbackState == Player.STATE_BUFFERING
+                                if (playbackState == Player.STATE_READY && shortsPlayer.isPlaying) {
+                                    isBuffering = false
+                                }
+                            }
+
+                            override fun onPlayerError(error: PlaybackException) {
+                                val detail = resolvedShort
+                                val id = detail?.id ?: currentShort?.id
+                                tryNextOrEmbedFallback(detail, id)
+                            }
+                        }
+                        shortsPlayer.addListener(playerListener)
+                        onDispose { shortsPlayer.removeListener(playerListener) }
+                    }
+
+                    LaunchedEffect(currentShort?.id, shouldPlay, reloadNonce) {
                         val item = currentShort ?: return@LaunchedEffect
                         shortsPlayer.stop()
                         shortsPlayer.clearMediaItems()
                         streamFailed = false
+                        useWebEmbed = false
+                        isPlaying = false
+                        isBuffering = false
+                        isPausedByUser = false
                         resolvedShort = null
                         triedShortUrls.clear()
                         triedDirectFallback = false
 
-                        if (!shouldPlay) return@LaunchedEffect
+                        if (!shouldPlay) {
+                            isResolvingShort = false
+                            return@LaunchedEffect
+                        }
 
+                        isResolvingShort = true
                         when (val detail = videoRepository.getVideoDetail(prefs, item.id)) {
                             is ApiResult.Failure -> {
-                                streamFailed = true
+                                isResolvingShort = false
+                                tryNextOrEmbedFallback(null, item.id)
                             }
 
                             is ApiResult.Success -> {
                                 val detailed = detail.data
                                 resolvedShort = detailed
+                                isResolvingShort = false
                                 if (!prepareShortDetail(detailed)) {
-                                    streamFailed = true
+                                    tryNextOrEmbedFallback(detailed, detailed.id)
                                 }
                             }
+                        }
+                    }
+
+                    LaunchedEffect(
+                        currentShort?.id,
+                        shouldPlay,
+                        isPlaying,
+                        isPausedByUser,
+                        isResolvingShort,
+                        useWebEmbed,
+                        streamFailed,
+                        reloadNonce,
+                    ) {
+                        val item = currentShort ?: return@LaunchedEffect
+                        if (!shouldPlay || isPlaying || isPausedByUser || isResolvingShort || useWebEmbed || streamFailed) {
+                            return@LaunchedEffect
+                        }
+                        val startPos = shortsPlayer.currentPosition
+                        delay(7_000L)
+                        if (shouldPlay && !isPlaying && !isPausedByUser && !useWebEmbed && !streamFailed &&
+                            shortsPlayer.currentPosition <= startPos + 150L
+                        ) {
+                            tryNextOrEmbedFallback(resolvedShort, item.id)
                         }
                     }
 
@@ -321,28 +432,57 @@ fun ShortsScreen(
                         val short = shorts[pageIndex]
                         val isCurrentPage = pagerState.currentPage == pageIndex
                         var expandDesc by remember(short.id) { mutableStateOf(false) }
-                        var isPausedManual by remember(short.id) { mutableStateOf(false) }
+
+                        fun toggleShortPlayPause() {
+                            if (!isCurrentPage) return
+                            if (useWebEmbed) {
+                                reloadNonce++
+                                return
+                            }
+                            if (shortsPlayer.isPlaying) {
+                                shortsPlayer.pause()
+                                isPausedByUser = true
+                                isPlaying = false
+                            } else {
+                                isPausedByUser = false
+                                if (shortsPlayer.playbackState == Player.STATE_IDLE || shortsPlayer.mediaItemCount == 0) {
+                                    reloadNonce++
+                                } else {
+                                    shortsAudioFocus.requestFocus()
+                                    shortsPlayer.playWhenReady = true
+                                    shortsPlayer.play()
+                                }
+                            }
+                        }
 
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(colors.playerBackground)
-                                .clickable {
-                                    if (isCurrentPage) {
-                                        if (shortsPlayer.isPlaying) {
-                                            shortsPlayer.pause()
-                                            isPausedManual = true
-                                        } else {
-                                            shortsPlayer.play()
-                                            isPausedManual = false
-                                        }
-                                    }
-                                },
+                                .then(
+                                    if (isCurrentPage && useWebEmbed) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clickable { toggleShortPlayPause() }
+                                    },
+                                ),
                         ) {
-                            if (isCurrentPage && !streamFailed) {
+                            if (isCurrentPage && useWebEmbed && !streamFailed) {
+                                YouTubeEmbedFallbackSurface(
+                                    videoId = short.id,
+                                    onPlaybackChanged = { playing -> isPlaying = playing },
+                                    onFailed = {
+                                        useWebEmbed = false
+                                        streamFailed = true
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (isCurrentPage && !streamFailed) {
                                 AndroidView(
                                     factory = { ctx ->
-                                        PlayerView(ctx).apply {
+                                        val inflated = LayoutInflater.from(ctx)
+                                            .inflate(R.layout.youfaa_player_view, null, false) as PlayerView
+                                        inflated.apply {
                                             useController = false
                                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                             layoutParams = ViewGroup.LayoutParams(
@@ -361,7 +501,9 @@ fun ShortsScreen(
                                 )
                             }
 
-                            if (isCurrentPage && resolvedShort == null && !streamFailed) {
+                            if (isCurrentPage && !useWebEmbed && !streamFailed &&
+                                (isResolvingShort || isBuffering) && !isPlaying
+                            ) {
                                 ScallopedStarburstLoader(
                                     size = YouFaaLoaderSize.MEDIUM,
                                     modifier = Modifier.align(Alignment.Center),
@@ -369,14 +511,24 @@ fun ShortsScreen(
                             }
 
                             if (isCurrentPage && streamFailed) {
-                                Text(
-                                    text = stringResource(R.string.state_content_unavailable_message),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
+                                Column(
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .padding(dimens.lg),
-                                )
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(dimens.sm),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.state_content_unavailable_message),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White,
+                                    )
+                                    SoftButton(
+                                        text = stringResource(R.string.action_retry),
+                                        leadingIcon = Icons.Rounded.Refresh,
+                                        onClick = { reloadNonce++ },
+                                    )
+                                }
                             }
 
                             // Bottom metadata + actions overlay
@@ -420,14 +572,14 @@ fun ShortsScreen(
                                             )
                                         }
                                         Text(
-                                            text = resolvedShort?.title ?: short.title,
+                                            text = (if (isCurrentPage) resolvedShort?.title else null) ?: short.title,
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = Color.White,
                                             maxLines = if (expandDesc) 6 else 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.clickable { expandDesc = !expandDesc },
                                         )
-                                        val desc = resolvedShort?.description ?: short.description
+                                        val desc = (if (isCurrentPage) resolvedShort?.description else null) ?: short.description
                                         if (expandDesc && !desc.isNullOrBlank()) {
                                             Text(
                                                 text = desc,
@@ -444,17 +596,11 @@ fun ShortsScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         SoftIconButton(
-                                            icon = if (isPausedManual) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                            contentDescription = stringResource(R.string.cd_play_control),
-                                            onClick = {
-                                                if (shortsPlayer.isPlaying) {
-                                                    shortsPlayer.pause()
-                                                    isPausedManual = true
-                                                } else {
-                                                    shortsPlayer.play()
-                                                    isPausedManual = false
-                                                }
-                                            },
+                                            icon = if (isCurrentPage && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = stringResource(
+                                                if (isCurrentPage && isPlaying) R.string.cd_pause_control else R.string.cd_play_control,
+                                            ),
+                                            onClick = { toggleShortPlayPause() },
                                         )
                                         SoftIconButton(
                                             icon = Icons.AutoMirrored.Rounded.Comment,

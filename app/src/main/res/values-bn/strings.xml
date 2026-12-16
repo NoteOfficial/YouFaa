@@ -284,6 +284,7 @@
     <string name="library_downloads_title">ডাউনলোড</string>
     <string name="player_download">ডাউনলোড</string>
     <string name="download_sheet_title">মিডিয়া ডাউনলোড</string>
+    <string name="download_resolving">ডাউনলোড বিকল্প প্রস্তুত হচ্ছে…</string>
     <string name="download_rights_notice">শুধুমাত্র সেই উন্মুক্ত স্ট্রিমগুলোই ডাউনলোড করুন যেগুলোর অফলাইন কপি সংরক্ষণের অধিকার বা অনুমতি আপনার রয়েছে। YouFaa কোনো DRM, পে-ওয়াল বা সীমাবদ্ধতা বাইপাস করে না।</string>
     <string name="download_confirm_start">নিশ্চিত ও ডাউনলোড</string>
     <string name="download_unavailable_title">এই উৎসের জন্য ডাউনলোড অনুপলব্ধ</string>

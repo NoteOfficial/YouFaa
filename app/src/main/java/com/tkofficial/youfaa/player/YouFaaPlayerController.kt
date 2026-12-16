@@ -29,6 +29,7 @@ import com.tkofficial.youfaa.core.model.CaptionTrack
 import com.tkofficial.youfaa.core.model.StreamVariant
 import com.tkofficial.youfaa.core.model.UserPreferences
 import com.tkofficial.youfaa.core.model.Video
+import com.tkofficial.youfaa.core.network.InnertubeFallbackExtractor
 import com.tkofficial.youfaa.core.network.UnifiedVideoRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,7 @@ data class PlayerUiState(
     val fallbackAttempted: Boolean = false,
     val isAudioOnly: Boolean = false,
     val isLocalFile: Boolean = false,
+    val isWebEmbedFallback: Boolean = false,
 )
 
 @OptIn(UnstableApi::class)
@@ -76,18 +78,36 @@ class YouFaaPlayerController(
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    private val audioFocusHelper = YouFaaAudioFocusHelper(
+        context = context,
+        onPauseRequested = { exoPlayer.pause() },
+        onResumeRequested = {
+            if (!_state.value.isWebEmbedFallback && exoPlayer.mediaItemCount > 0) {
+                exoPlayer.play()
+            }
+        },
+        onDuckChanged = { ducked ->
+            exoPlayer.volume = if (ducked) 0.3f else 1.0f
+        },
+    )
+
     private var loadJob: Job? = null
     private var progressTickerJob: Job? = null
+    private var stallWatchdogJob: Job? = null
     private var serviceStarted = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     private var preparedAudioOnlyStream = false
     private var directFallbackAttempted = false
+    private var lastNativeError: AppError? = null
     private val attemptedStreamKeys = mutableSetOf<String>()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (_state.value.isWebEmbedFallback) return
             _state.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
+                stallWatchdogJob?.cancel()
+                promoteForegroundServiceIfEnabled()
                 startProgressTicker()
             } else {
                 persistCurrentProgress()
@@ -95,11 +115,14 @@ class YouFaaPlayerController(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (_state.value.isWebEmbedFallback) return
             val buffering = playbackState == Player.STATE_BUFFERING
             val duration = exoPlayer.duration.takeIf { it > 0L } ?: _state.value.durationMs
             _state.update { it.copy(isBuffering = buffering, durationMs = duration) }
             if (playbackState == Player.STATE_ENDED) {
+                stallWatchdogJob?.cancel()
                 persistCurrentProgress()
+                audioFocusHelper.abandonFocus()
                 if (preferencesProvider().autoplayNext) {
                     playNextInQueue()
                 }
@@ -107,9 +130,11 @@ class YouFaaPlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            stallWatchdogJob?.cancel()
             val current = _state.value
             val activeVideo = current.activeVideo
             if (activeVideo == null || current.isLocalFile) {
+                audioFocusHelper.abandonFocus()
                 _state.update {
                     it.copy(
                         isPlaying = false,
@@ -120,28 +145,31 @@ class YouFaaPlayerController(
                 return
             }
 
-            if (attemptNextCandidateStream(activeVideo, current.positionMs)) {
-                return
-            }
-
-            if (!current.fallbackAttempted) {
-                attemptAlternativeProviderPlayback(activeVideo, current.positionMs)
-            } else if (!directFallbackAttempted) {
-                attemptDirectFallbackPlayback(activeVideo, current.positionMs)
-            } else {
-                _state.update {
-                    it.copy(
-                        isPlaying = false,
-                        isBuffering = false,
-                        error = AppError.ProviderUnavailable(activeVideo.instanceBaseUrl),
-                    )
-                }
-            }
+            handleStreamFailureOrFallback(activeVideo, current.positionMs, current.fallbackAttempted)
         }
     }
 
     init {
         exoPlayer.addListener(listener)
+    }
+
+    private fun handleStreamFailureOrFallback(
+        activeVideo: Video,
+        positionMs: Long,
+        fallbackAttempted: Boolean,
+    ) {
+        if (attemptNextCandidateStream(activeVideo, positionMs)) {
+            return
+        }
+
+        if (!fallbackAttempted) {
+            attemptAlternativeProviderPlayback(activeVideo, positionMs)
+        } else if (!directFallbackAttempted) {
+            attemptDirectFallbackPlayback(activeVideo, positionMs, lastNativeError)
+        } else {
+            val finalError = lastNativeError ?: AppError.ProviderUnavailable(activeVideo.instanceBaseUrl)
+            finishWithNativeFailure(activeVideo, finalError)
+        }
     }
 
     fun openVideo(
@@ -150,9 +178,11 @@ class YouFaaPlayerController(
         expandPlayer: Boolean = true,
     ) {
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         persistCurrentProgress()
         attemptedStreamKeys.clear()
         directFallbackAttempted = false
+        lastNativeError = null
 
         val effectiveQueue = if (queue.isNotEmpty()) queue else listOf(video)
         val index = effectiveQueue.indexOfFirst { it.id == video.id }.let { if (it >= 0) it else 0 }
@@ -168,6 +198,7 @@ class YouFaaPlayerController(
                 fallbackAttempted = false,
                 isAudioOnly = preferencesProvider().audioOnlyMode,
                 isLocalFile = false,
+                isWebEmbedFallback = false,
                 selectedQuality = null,
                 selectedAudio = null,
                 selectedCaption = null,
@@ -183,12 +214,8 @@ class YouFaaPlayerController(
 
             when (val detailResult = videoRepository.getVideoDetail(prefs, video.id)) {
                 is ApiResult.Failure -> {
-                    _state.update {
-                        it.copy(
-                            isLoadingStream = false,
-                            error = detailResult.error,
-                        )
-                    }
+                    lastNativeError = detailResult.error
+                    finishWithNativeFailure(video, detailResult.error)
                 }
 
                 is ApiResult.Success -> {
@@ -277,6 +304,7 @@ class YouFaaPlayerController(
 
     private fun attemptAlternativeProviderPlayback(failedVideo: Video, positionMs: Long) {
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         loadJob = scope.launch {
             _state.update { it.copy(isLoadingStream = true, fallbackAttempted = true, error = null) }
             val prefs = preferencesProvider()
@@ -297,6 +325,7 @@ class YouFaaPlayerController(
                 }
 
                 is ApiResult.Failure -> {
+                    lastNativeError = alt.error
                     attemptDirectFallbackPlayback(failedVideo, positionMs, alt.error)
                 }
             }
@@ -309,17 +338,15 @@ class YouFaaPlayerController(
         previousError: AppError? = null,
     ) {
         if (directFallbackAttempted) {
-            _state.update {
-                it.copy(
-                    isLoadingStream = false,
-                    isPlaying = false,
-                    error = previousError ?: AppError.ProviderUnavailable(failedVideo.instanceBaseUrl),
-                )
-            }
+            finishWithNativeFailure(
+                failedVideo,
+                previousError ?: AppError.ProviderUnavailable(failedVideo.instanceBaseUrl),
+            )
             return
         }
         directFallbackAttempted = true
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         loadJob = scope.launch {
             _state.update { it.copy(isLoadingStream = true, error = null) }
             val prefs = preferencesProvider()
@@ -340,16 +367,69 @@ class YouFaaPlayerController(
                 }
 
                 is ApiResult.Failure -> {
-                    _state.update {
-                        it.copy(
-                            isLoadingStream = false,
-                            isPlaying = false,
-                            error = previousError ?: direct.error,
-                        )
-                    }
+                    lastNativeError = direct.error
+                    finishWithNativeFailure(failedVideo, previousError ?: direct.error)
                 }
             }
         }
+    }
+
+    private fun finishWithNativeFailure(video: Video, error: AppError) {
+        stallWatchdogJob?.cancel()
+        lastNativeError = error
+        audioFocusHelper.abandonFocus()
+        val canUseEmbed = !_state.value.isAudioOnly &&
+            !_state.value.isLocalFile &&
+            InnertubeFallbackExtractor.CANONICAL_YOUTUBE_ID_REGEX.matches(video.id) &&
+            error !is AppError.NoNetwork &&
+            error !is AppError.ContentNotFound &&
+            error !is AppError.InvalidRequest
+
+        if (canUseEmbed) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            scope.launch(Dispatchers.IO) {
+                localLibraryRepository.recordWatchHistory(video)
+            }
+            _state.update {
+                it.copy(
+                    isLoadingStream = false,
+                    isPlaying = false,
+                    isBuffering = false,
+                    error = null,
+                    isWebEmbedFallback = true,
+                )
+            }
+        } else {
+            _state.update {
+                it.copy(
+                    isLoadingStream = false,
+                    isPlaying = false,
+                    isBuffering = false,
+                    error = error,
+                    isWebEmbedFallback = false,
+                )
+            }
+        }
+    }
+
+    fun onWebEmbedFailed() {
+        val current = _state.value
+        if (!current.isWebEmbedFallback) return
+        _state.update {
+            it.copy(
+                isWebEmbedFallback = false,
+                isLoadingStream = false,
+                isPlaying = false,
+                isBuffering = false,
+                error = lastNativeError ?: AppError.ProviderUnavailable(current.activeVideo?.instanceBaseUrl),
+            )
+        }
+    }
+
+    fun onWebEmbedPlaybackChanged(playing: Boolean) {
+        if (!_state.value.isWebEmbedFallback) return
+        _state.update { it.copy(isPlaying = playing) }
     }
 
     private fun prepareAndPlay(
@@ -359,7 +439,8 @@ class YouFaaPlayerController(
         caption: CaptionTrack?,
         startPositionMs: Long,
     ) {
-        ensureServiceStarted()
+        stallWatchdogJob?.cancel()
+        connectMediaSessionController()
         val metadata = MediaMetadata.Builder()
             .setTitle(video.title)
             .setArtist(video.channelName)
@@ -379,9 +460,14 @@ class YouFaaPlayerController(
             emptyList()
         }
 
-        val httpFactory = YouFaaExoPlayerStore.getHttpDataSourceFactory()
+        val streamHeaders = variant?.httpHeaders?.takeIf { it.isNotEmpty() }
+            ?: audio?.httpHeaders?.takeIf { it.isNotEmpty() }
+            ?: video.httpHeaders
+        val httpFactory = YouFaaExoPlayerStore.createHttpDataSourceFactory(streamHeaders)
+        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
         val audioOnly = _state.value.isAudioOnly
         preparedAudioOnlyStream = false
+        _state.update { it.copy(isWebEmbedFallback = false, error = null) }
 
         // When audio-only mode is active and a dedicated audio stream is available, stream audio directly
         if (audioOnly && audio != null) {
@@ -403,7 +489,7 @@ class YouFaaPlayerController(
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
-            exoPlayer.setMediaItem(item, startPositionMs)
+            exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(item), startPositionMs)
         } else if (variant == null && !video.dashUrl.isNullOrBlank()) {
             attemptedStreamKeys.add("dash:${video.dashUrl}")
             val item = MediaItem.Builder()
@@ -413,7 +499,7 @@ class YouFaaPlayerController(
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
-            exoPlayer.setMediaItem(item, startPositionMs)
+            exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(item), startPositionMs)
         } else if (variant != null && (variant.isHls || variant.url.contains(".m3u8", ignoreCase = true))) {
             attemptedStreamKeys.add("v:${variant.url}")
             val item = MediaItem.Builder()
@@ -423,7 +509,7 @@ class YouFaaPlayerController(
                 .setMediaMetadata(metadata)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
-            exoPlayer.setMediaItem(item, startPositionMs)
+            exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(item), startPositionMs)
         } else if (variant != null && variant.videoOnly && audio != null) {
             attemptedStreamKeys.add("v:${variant.url}")
             val videoItem = MediaItem.Builder()
@@ -433,7 +519,7 @@ class YouFaaPlayerController(
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build()
             val audioItem = MediaItem.fromUri(audio.url)
-            val videoSource = DefaultMediaSourceFactory(httpFactory).createMediaSource(videoItem)
+            val videoSource = mediaSourceFactory.createMediaSource(videoItem)
             val audioSource = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(audioItem)
             exoPlayer.setMediaSource(MergingMediaSource(videoSource, audioSource), startPositionMs)
         } else {
@@ -456,7 +542,7 @@ class YouFaaPlayerController(
             } else if (fallbackUrl.contains(".mpd", ignoreCase = true)) {
                 itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
             }
-            exoPlayer.setMediaItem(itemBuilder.build(), startPositionMs)
+            exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(itemBuilder.build()), startPositionMs)
         }
 
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -466,14 +552,41 @@ class YouFaaPlayerController(
             .build()
 
         exoPlayer.playbackParameters = PlaybackParameters(_state.value.playbackSpeed)
+        audioFocusHelper.requestFocus()
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        exoPlayer.play()
+        startStallWatchdog(timeoutMs = if (video.isLive) 12_000L else 8_000L)
+    }
+
+    private fun startStallWatchdog(timeoutMs: Long = 8_000L) {
+        stallWatchdogJob?.cancel()
+        val expectedVideoId = _state.value.activeVideo?.id ?: return
+        stallWatchdogJob = scope.launch {
+            val startPos = exoPlayer.currentPosition
+            delay(timeoutMs)
+            val current = _state.value
+            if (current.activeVideo?.id != expectedVideoId ||
+                current.isWebEmbedFallback ||
+                current.isLocalFile ||
+                current.isLoadingStream ||
+                current.error != null ||
+                !exoPlayer.playWhenReady
+            ) {
+                return@launch
+            }
+            val advanced = exoPlayer.currentPosition > startPos + 150L
+            if (!exoPlayer.isPlaying && !advanced) {
+                handleStreamFailureOrFallback(current.activeVideo, current.positionMs, current.fallbackAttempted)
+            }
+        }
     }
 
     fun openLocalMediaFile(video: Video, localUriString: String, isAudioFile: Boolean = false) {
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         persistCurrentProgress()
-        ensureServiceStarted()
+        connectMediaSessionController()
         val metadata = MediaMetadata.Builder()
             .setTitle(video.title)
             .setArtist(video.channelName)
@@ -504,20 +617,50 @@ class YouFaaPlayerController(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
             .build()
         exoPlayer.setMediaItem(item, 0L)
+        audioFocusHelper.requestFocus()
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        exoPlayer.play()
     }
 
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) {
-            exoPlayer.pause()
-        } else {
-            exoPlayer.play()
+        val current = _state.value
+        when {
+            current.error != null -> retryActive()
+            current.isWebEmbedFallback -> expandPlayer()
+            current.isLoadingStream -> Unit
+            exoPlayer.playbackState == Player.STATE_IDLE -> retryActive()
+            exoPlayer.playbackState == Player.STATE_ENDED -> {
+                exoPlayer.seekTo(0L)
+                audioFocusHelper.requestFocus()
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            }
+            exoPlayer.isPlaying -> {
+                stallWatchdogJob?.cancel()
+                exoPlayer.pause()
+                audioFocusHelper.abandonFocus()
+            }
+            else -> {
+                if (exoPlayer.mediaItemCount == 0) {
+                    retryActive()
+                    return
+                }
+                audioFocusHelper.requestFocus()
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+                // If user taps Play while stalled at 0:00 (buffering or stuck READY), give 2.5s then fail over
+                if (exoPlayer.currentPosition == 0L || exoPlayer.playbackState == Player.STATE_BUFFERING) {
+                    startStallWatchdog(timeoutMs = 2_800L)
+                }
+            }
         }
     }
 
     fun pause() {
+        stallWatchdogJob?.cancel()
         exoPlayer.pause()
+        audioFocusHelper.abandonFocus()
     }
 
     fun seekTo(positionMs: Long) {
@@ -595,7 +738,13 @@ class YouFaaPlayerController(
     }
 
     fun collapseToMiniPlayer() {
-        _state.update { it.copy(isExpanded = false, isFullscreen = false) }
+        _state.update {
+            it.copy(
+                isExpanded = false,
+                isFullscreen = false,
+                isPlaying = if (it.isWebEmbedFallback) false else it.isPlaying,
+            )
+        }
     }
 
     fun setFullscreen(fullscreen: Boolean) {
@@ -612,6 +761,11 @@ class YouFaaPlayerController(
             .build()
 
         val video = current.activeVideo ?: return
+        if (current.isWebEmbedFallback && enabled) {
+            _state.update { it.copy(isWebEmbedFallback = false) }
+            retryActive()
+            return
+        }
         if (current.isLocalFile) return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         if (!enabled && preparedAudioOnlyStream) {
@@ -623,19 +777,24 @@ class YouFaaPlayerController(
 
     fun pauseForBackgroundIfDisabled(backgroundAudioEnabled: Boolean, isInPipMode: Boolean) {
         if (!isInPipMode && !backgroundAudioEnabled && exoPlayer.isPlaying) {
+            stallWatchdogJob?.cancel()
             exoPlayer.pause()
+            audioFocusHelper.abandonFocus()
         }
     }
 
     fun dismissPlayer() {
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         persistCurrentProgress()
         progressTickerJob?.cancel()
+        audioFocusHelper.abandonFocus()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         preparedAudioOnlyStream = false
         attemptedStreamKeys.clear()
         directFallbackAttempted = false
+        lastNativeError = null
         serviceStarted = false
         releaseMediaController()
         PlaybackService.stopService(context)
@@ -671,20 +830,8 @@ class YouFaaPlayerController(
         }
     }
 
-    private fun ensureServiceStarted() {
+    private fun connectMediaSessionController() {
         val appContext = context.applicationContext
-        if (!serviceStarted) {
-            val serviceIntent = Intent(appContext, PlaybackService::class.java)
-            runCatching {
-                ContextCompat.startForegroundService(appContext, serviceIntent)
-                serviceStarted = true
-            }.onFailure {
-                runCatching {
-                    appContext.startService(serviceIntent)
-                    serviceStarted = true
-                }
-            }
-        }
         if (mediaControllerFuture == null) {
             runCatching {
                 val sessionToken = SessionToken(
@@ -692,6 +839,21 @@ class YouFaaPlayerController(
                     ComponentName(appContext, PlaybackService::class.java),
                 )
                 mediaControllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
+            }
+        }
+    }
+
+    private fun promoteForegroundServiceIfEnabled() {
+        if (serviceStarted || !preferencesProvider().backgroundAudioEnabled) return
+        val appContext = context.applicationContext
+        val serviceIntent = Intent(appContext, PlaybackService::class.java)
+        runCatching {
+            ContextCompat.startForegroundService(appContext, serviceIntent)
+            serviceStarted = true
+        }.onFailure {
+            runCatching {
+                appContext.startService(serviceIntent)
+                serviceStarted = true
             }
         }
     }
@@ -705,8 +867,10 @@ class YouFaaPlayerController(
 
     fun release() {
         loadJob?.cancel()
+        stallWatchdogJob?.cancel()
         progressTickerJob?.cancel()
         persistCurrentProgress()
+        audioFocusHelper.abandonFocus()
         exoPlayer.removeListener(listener)
         releaseMediaController()
     }
@@ -720,8 +884,20 @@ class YouFaaPlayerController(
                 if (prefs.dataSaver) 480 else null,
             ).minOrNull() ?: 720
             val muxed = video.videoStreams.filter { !it.videoOnly }
-            val pool = if (muxed.isNotEmpty() && prefs.dataSaver) muxed else video.videoStreams
-            return pool.filter { it.height in 1..maxTargetHeight }.maxByOrNull { it.height }
+            // In AUTO or Data Saver, prefer progressive muxed streams (when at least 360p exists)
+            // to avoid flaky split-track MergingMediaSource stalls. Explicit HD choices keep full pool.
+            val pool = when {
+                muxed.isNotEmpty() && prefs.dataSaver -> muxed
+                muxed.any { it.height >= 360 } &&
+                    prefs.preferredQuality == com.tkofficial.youfaa.core.model.PreferredVideoQuality.AUTO -> muxed
+                else -> video.videoStreams
+            }
+            val comparator = compareBy<StreamVariant> { it.height }
+                .thenBy { !it.videoOnly }
+                .thenBy { it.codec?.startsWith("av01", ignoreCase = true) != true }
+                .thenBy { it.mimeType.contains("mp4", ignoreCase = true) }
+                .thenBy { it.bitrate }
+            return pool.filter { it.height in 1..maxTargetHeight }.maxWithOrNull(comparator)
                 ?: pool.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
         }
     }

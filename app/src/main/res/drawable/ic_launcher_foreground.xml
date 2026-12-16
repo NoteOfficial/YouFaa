@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_youfaa_foreground_1797163410756"
+        android:drawable="@drawable/ic_youfaa_adaptive_fg"
         android:gravity="center" />
 </layer-list>

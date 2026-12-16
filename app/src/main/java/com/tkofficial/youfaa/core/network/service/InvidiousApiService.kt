@@ -125,7 +125,11 @@ class InvidiousApiService(
                 is ApiResult.Success -> {
                     val err = parsed.data.error
                     if (!err.isNullOrBlank()) {
-                        ApiResult.Failure(AppError.RestrictedContent(err))
+                        if (com.tkofficial.youfaa.core.network.mapper.ApiErrorMapper.isGenuineContentRestrictionMessage(err)) {
+                            ApiResult.Failure(AppError.RestrictedContent(err))
+                        } else {
+                            ApiResult.Failure(AppError.ProviderUnavailable(baseUrl))
+                        }
                     } else {
                         ApiResult.Success(parsed.data, ApiProviderType.INVIDIOUS, baseUrl)
                     }

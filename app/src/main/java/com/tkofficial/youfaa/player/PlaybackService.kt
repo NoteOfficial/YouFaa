@@ -36,19 +36,34 @@ object YouFaaExoPlayerStore {
 
         return ExoPlayer.Builder(appContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { player = it }
     }
 
-    fun getHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
+    fun getHttpDataSourceFactory(): DefaultHttpDataSource.Factory = createHttpDataSourceFactory(emptyMap())
+
+    fun createHttpDataSourceFactory(headers: Map<String, String> = emptyMap()): DefaultHttpDataSource.Factory {
+        val userAgent = headers.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.takeIf { it.isNotBlank() }
+            ?: YouFaaHttpClient.MOBILE_CHROME_USER_AGENT
+        val extraHeaders = headers.filterKeys {
+            !it.equals("User-Agent", ignoreCase = true) && it.isNotBlank()
+        }
         return DefaultHttpDataSource.Factory()
-            .setUserAgent(YouFaaHttpClient.MOBILE_CHROME_USER_AGENT)
+            .setUserAgent(userAgent)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(18_000)
+            .apply {
+                if (extraHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(extraHeaders)
+                }
+            }
     }
 
     fun release() {

@@ -37,8 +37,8 @@ class InnertubeFallbackExtractor(
     private val clients = listOf(
         ClientSpec(
             clientName = "ANDROID_VR",
-            clientVersion = "1.60.19",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip",
+            clientVersion = "1.61.48",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             osName = "Android",
             osVersion = "12L",
             deviceModel = "Quest 3",
@@ -46,21 +46,30 @@ class InnertubeFallbackExtractor(
         ),
         ClientSpec(
             clientName = "IOS",
-            clientVersion = "19.45.4",
-            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)",
+            clientVersion = "20.10.4",
+            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
             osName = "iOS",
-            osVersion = "18.1.0.22B83",
+            osVersion = "18.3.2.22D82",
             deviceModel = "iPhone16,2",
             clientIdHeader = "5",
         ),
         ClientSpec(
             clientName = "ANDROID",
-            clientVersion = "19.44.38",
-            userAgent = "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip",
+            clientVersion = "20.10.38",
+            userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14; Pixel 8) gzip",
             osName = "Android",
             osVersion = "14",
             deviceModel = "Pixel 8",
             clientIdHeader = "3",
+        ),
+        ClientSpec(
+            clientName = "ANDROID_VR",
+            clientVersion = "1.60.19",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip",
+            osName = "Android",
+            osVersion = "12L",
+            deviceModel = "Quest 3",
+            clientIdHeader = "28",
         ),
     )
 
@@ -71,10 +80,16 @@ class InnertubeFallbackExtractor(
             return ApiResult.Failure(AppError.InvalidRequest("Non-canonical video ID"))
         }
 
+        val visitorData = fetchVisitorData(validId)
         val playerUrl = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false".toHttpUrl()
         var lastError: AppError = AppError.ProviderUnavailable()
 
         for (spec in clients) {
+            val visitorField = if (!visitorData.isNullOrBlank()) {
+                "\"visitorData\": \"$visitorData\","
+            } else {
+                ""
+            }
             val payload = """
                 {
                   "context": {
@@ -85,6 +100,7 @@ class InnertubeFallbackExtractor(
                       "osName": "${spec.osName}",
                       "osVersion": "${spec.osVersion}",
                       "deviceModel": "${spec.deviceModel}",
+                      $visitorField
                       "hl": "en",
                       "gl": "US",
                       "utcOffsetMinutes": 0
@@ -96,15 +112,20 @@ class InnertubeFallbackExtractor(
                 }
             """.trimIndent()
 
+            val headers = buildMap {
+                put("User-Agent", spec.userAgent)
+                put("X-YouTube-Client-Name", spec.clientIdHeader)
+                put("X-YouTube-Client-Version", spec.clientVersion)
+                put("Origin", "https://www.youtube.com")
+                if (!visitorData.isNullOrBlank()) {
+                    put("X-Goog-Visitor-Id", visitorData)
+                }
+            }
+
             val response = httpClient.postJson(
                 url = playerUrl,
                 jsonBody = payload,
-                extraHeaders = mapOf(
-                    "User-Agent" to spec.userAgent,
-                    "X-YouTube-Client-Name" to spec.clientIdHeader,
-                    "X-YouTube-Client-Version" to spec.clientVersion,
-                    "Origin" to "https://www.youtube.com",
-                ),
+                extraHeaders = headers,
                 endpointLabel = "innertube/player/${spec.clientName}",
             )
 
@@ -113,7 +134,7 @@ class InnertubeFallbackExtractor(
                     lastError = response.error
                 }
                 is ApiResult.Success -> {
-                    val parsed = parsePlayerJson(validId, response.data)
+                    val parsed = parsePlayerJson(validId, response.data, userAgent = spec.userAgent)
                     if (parsed != null && parsed.hasPlayableMedia) {
                         return ApiResult.Success(
                             data = parsed,
@@ -121,7 +142,7 @@ class InnertubeFallbackExtractor(
                             instanceUrl = "https://www.youtube.com",
                         )
                     }
-                    lastError = AppError.InvalidResponse("No direct playable streams")
+                    lastError = AppError.ProviderUnavailable("https://www.youtube.com")
                 }
             }
         }
@@ -129,7 +150,24 @@ class InnertubeFallbackExtractor(
         return ApiResult.Failure(lastError)
     }
 
-    internal fun parsePlayerJson(videoId: String, rawJson: String): Video? {
+    private suspend fun fetchVisitorData(videoId: String): String? {
+        val embedUrl = runCatching { "https://www.youtube.com/embed/$videoId".toHttpUrl() }.getOrNull()
+            ?: return null
+        val res = httpClient.getString(
+            url = embedUrl,
+            endpointLabel = "embed_visitor_data",
+        )
+        if (res !is ApiResult.Success) return null
+        val match = VISITOR_DATA_REGEX.find(res.data) ?: return null
+        val raw = match.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: return null
+        return raw.takeIf { it.length in 6..120 && !it.contains('"') && !it.contains('\\') }
+    }
+
+    internal fun parsePlayerJson(
+        videoId: String,
+        rawJson: String,
+        userAgent: String? = null,
+    ): Video? {
         return runCatching {
             val root = httpClient.json.parseToJsonElement(rawJson) as? JsonObject ?: return null
             val playability = root["playabilityStatus"] as? JsonObject
@@ -140,6 +178,7 @@ class InnertubeFallbackExtractor(
 
             val streamingData = root["streamingData"] as? JsonObject ?: return null
             val details = root["videoDetails"] as? JsonObject
+            val streamHeaders = userAgent?.takeIf { it.isNotBlank() }?.let { mapOf("User-Agent" to it) }.orEmpty()
 
             val title = (details?.get("title") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                 .ifBlank { "Video $videoId" }
@@ -157,7 +196,7 @@ class InnertubeFallbackExtractor(
                 ?.let { UrlValidator.normalizeHttpsUrl(it) }
 
             val progressiveVariants = (streamingData["formats"] as? JsonArray).orEmpty()
-                .mapNotNull { el -> mapFormatVariant(el as? JsonObject, videoOnly = false) }
+                .mapNotNull { el -> mapFormatVariant(el as? JsonObject, videoOnly = false, streamHeaders = streamHeaders) }
 
             val adaptiveVideos = mutableListOf<StreamVariant>()
             val audioStreams = mutableListOf<AudioStream>()
@@ -180,6 +219,7 @@ class InnertubeFallbackExtractor(
                             mimeType = mimeOnly,
                             codec = codec,
                             qualityLabel = if (bitrate > 0) "${bitrate / 1000} kbps" else "Audio",
+                            httpHeaders = streamHeaders,
                         ),
                     )
                 } else if (mimeOnly.startsWith("video/", ignoreCase = true)) {
@@ -199,6 +239,7 @@ class InnertubeFallbackExtractor(
                             codec = codec,
                             bitrate = bitrate,
                             videoOnly = true,
+                            httpHeaders = streamHeaders,
                         ),
                     )
                 }
@@ -209,6 +250,7 @@ class InnertubeFallbackExtractor(
                 .ifEmpty { progressiveVariants + adaptiveVideos }
                 .sortedWith(
                     compareByDescending<StreamVariant> { !it.videoOnly && it.height > 0 }
+                        .thenByDescending { it.mimeType.contains("mp4", ignoreCase = true) }
                         .thenByDescending { it.height }
                         .thenByDescending { it.bitrate },
                 )
@@ -254,11 +296,16 @@ class InnertubeFallbackExtractor(
                 captions = captionTracks,
                 provider = ApiProviderType.INVIDIOUS,
                 instanceBaseUrl = null,
+                httpHeaders = streamHeaders,
             )
         }.getOrNull()
     }
 
-    private fun mapFormatVariant(obj: JsonObject?, videoOnly: Boolean): StreamVariant? {
+    private fun mapFormatVariant(
+        obj: JsonObject?,
+        videoOnly: Boolean,
+        streamHeaders: Map<String, String>,
+    ): StreamVariant? {
         if (obj == null) return null
         val streamUrl = (obj["url"] as? JsonPrimitive)?.contentOrNull
             ?.let { UrlValidator.normalizeHttpsUrl(it) } ?: return null
@@ -282,10 +329,12 @@ class InnertubeFallbackExtractor(
             codec = codec,
             bitrate = bitrate,
             videoOnly = videoOnly,
+            httpHeaders = streamHeaders,
         )
     }
 
     companion object {
         val CANONICAL_YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+        private val VISITOR_DATA_REGEX = Regex(""""VISITOR_DATA":"([^"]+)"|"visitorData":"([^"]+)"""")
     }
 }

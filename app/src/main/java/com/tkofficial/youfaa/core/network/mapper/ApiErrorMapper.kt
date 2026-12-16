@@ -37,17 +37,13 @@ object ApiErrorMapper {
                 }
             }
             403 -> {
-                val isStreamDetail = endpoint.startsWith("streams/") || endpoint.startsWith("/streams/") ||
-                    endpoint.contains("/api/v1/videos/")
                 when {
-                    lowerBody.contains("endpoint disabled") || lowerBody.contains("not available") ||
-                        lowerBody.contains("disabled") -> AppError.UnsupportedEndpoint(endpoint)
-                    !isStreamDetail && (
-                        lowerBody.trim() == "forbidden" ||
-                            lowerBody.contains("\"forbidden\"") ||
-                            lowerBody.isBlank()
-                        ) -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = 403)
-                    else -> AppError.RestrictedContent(reason = "Access restricted by provider")
+                    lowerBody.contains("endpoint disabled") ||
+                        lowerBody.contains("not available on this instance") ->
+                        AppError.UnsupportedEndpoint(endpoint)
+                    isGenuineContentRestrictionMessage(lowerBody) ->
+                        AppError.RestrictedContent(reason = "Access restricted by provider")
+                    else -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = 403)
                 }
             }
             451 -> AppError.RestrictedContent(reason = "Content unavailable in this region")
@@ -66,6 +62,30 @@ object ApiErrorMapper {
             in 500..599 -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = statusCode)
             else -> AppError.ProviderUnavailable(instanceUrl = instanceUrl, httpCode = statusCode)
         }
+    }
+
+    fun isGenuineContentRestrictionMessage(rawMessage: String?): Boolean {
+        val lower = rawMessage.orEmpty().lowercase()
+        if (lower.isBlank()) return false
+        if (lower.contains("not a bot") ||
+            lower.contains("signinconfirmnotbot") ||
+            lower.contains("temporarily blocked") ||
+            lower.contains("access_denied") ||
+            lower.contains("cloudflare") ||
+            lower.contains("captcha")
+        ) {
+            return false
+        }
+        return lower.contains("age") ||
+            lower.contains("private video") ||
+            lower.contains("this video is private") ||
+            lower.contains("members-only") ||
+            lower.contains("members only") ||
+            lower.contains("copyright") ||
+            lower.contains("in your country") ||
+            lower.contains("blocked in your") ||
+            lower.contains("has not made this video available") ||
+            lower.contains("geo-restricted")
     }
 
     fun mapThrowable(throwable: Throwable, instanceUrl: String? = null): AppError {

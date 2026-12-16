@@ -5,6 +5,7 @@ import com.tkofficial.youfaa.core.model.AppError
 import com.tkofficial.youfaa.core.model.AppFailure
 import com.tkofficial.youfaa.core.model.ChannelTabType
 import com.tkofficial.youfaa.core.model.InstanceHealthStatus
+import com.tkofficial.youfaa.core.network.InnertubeFallbackExtractor
 import com.tkofficial.youfaa.core.network.InstanceDiscoveryRepository
 import com.tkofficial.youfaa.core.network.UrlValidator
 import com.tkofficial.youfaa.core.network.YouFaaHttpClient
@@ -177,8 +178,16 @@ class YouFaaMappersAndDtoTest {
         assertTrue(unsupported is AppError.UnsupportedEndpoint)
         assertFalse(unsupported.retryable)
 
-        val forbidden = ApiErrorMapper.mapHttpError(403, "https://a.test", "streams/1")
-        assertTrue(forbidden is AppError.RestrictedContent)
+        val proxyForbidden = ApiErrorMapper.mapHttpError(403, "https://a.test", "streams/1")
+        assertTrue(proxyForbidden is AppError.ProviderUnavailable)
+
+        val ageRestricted = ApiErrorMapper.mapHttpError(
+            403,
+            "https://a.test",
+            "streams/1",
+            bodySnippet = """{"error":"This video is age-restricted"}""",
+        )
+        assertTrue(ageRestricted is AppError.RestrictedContent)
 
         val serverErr = ApiErrorMapper.mapHttpError(502, "https://a.test", "trending")
         assertEquals(AppFailure.ProviderUnavailable, ApiErrorMapper.toAppFailure(serverErr))
@@ -377,5 +386,70 @@ class YouFaaMappersAndDtoTest {
         val detail = ResponseMappers.mapPipedStreamDetail("dQw4w9WgXcQ", streamsDto, "https://api.piped.private.coffee")!!
         assertEquals(1, detail.videoStreams.size)
         assertEquals("720p", detail.videoStreams.first().qualityLabel)
+    }
+
+    @Test
+    fun `discovery fallback parsers handle upptime yml and libredirect json`() {
+        val discovery = InstanceDiscoveryRepository(YouFaaHttpClient())
+        val upptimeYml = """
+            sites:
+              - name: Private Coffee
+                url: https://api.piped.private.coffee/healthcheck
+              - name: Ducks Party
+                url: https://pipedapi.ducks.party/healthcheck
+              - name: Frontend Skip
+                url: https://piped.video/healthcheck
+        """.trimIndent()
+        val pipedParsed = discovery.parsePipedUpptimeYml(upptimeYml)
+        assertEquals(2, pipedParsed.size)
+        assertEquals("https://api.piped.private.coffee", pipedParsed[0].baseUrl)
+        assertEquals("https://pipedapi.ducks.party", pipedParsed[1].baseUrl)
+
+        val libRedirectJson = """
+            {
+              "invidious": {
+                "clearnet": [
+                  "https://inv.nadeko.net",
+                  "http://insecure.invidious.test",
+                  "https://invidious.nerdvpn.de/"
+                ]
+              }
+            }
+        """.trimIndent()
+        val invParsed = discovery.parseLibRedirectInvidiousJson(libRedirectJson)
+        assertEquals(2, invParsed.size)
+        assertEquals(listOf("https://inv.nadeko.net", "https://invidious.nerdvpn.de"), invParsed.map { it.baseUrl })
+    }
+
+    @Test
+    fun `innertube fallback parser propagates user agent headers onto video and streams`() {
+        val extractor = InnertubeFallbackExtractor(YouFaaHttpClient())
+        val ua = "com.google.android.apps.youtube.vr.oculus/1.61.48"
+        val rawPlayerJson = """
+            {
+              "playabilityStatus": {"status": "OK"},
+              "videoDetails": {
+                "videoId": "dQw4w9WgXcQ",
+                "title": "Sample Track",
+                "author": "Artist",
+                "channelId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+                "lengthSeconds": "212",
+                "viewCount": "1000"
+              },
+              "streamingData": {
+                "formats": [
+                  {"url": "https://rr1.googlevideo.com/videoplayback?itag=18", "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "height": 360, "width": 640, "qualityLabel": "360p", "bitrate": 500000}
+                ],
+                "adaptiveFormats": [
+                  {"url": "https://rr1.googlevideo.com/videoplayback?itag=140", "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128000}
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = extractor.parsePlayerJson("dQw4w9WgXcQ", rawPlayerJson, userAgent = ua)
+        assertNotNull(parsed)
+        assertEquals(ua, parsed!!.httpHeaders["User-Agent"])
+        assertEquals(ua, parsed.videoStreams.first().httpHeaders["User-Agent"])
+        assertEquals(ua, parsed.audioStreams.first().httpHeaders["User-Agent"])
     }
 }

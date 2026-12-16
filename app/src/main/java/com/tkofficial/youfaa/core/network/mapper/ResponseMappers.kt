@@ -282,7 +282,7 @@ object ResponseMappers {
     ): Channel {
         val resolvedId = UrlValidator.validateId(dto.id) ?: channelId
         val tabTokens = mutableMapOf<ChannelTabType, String>()
-        val supportedTabs = mutableSetOf(ChannelTabType.VIDEOS)
+        val supportedTabs = mutableSetOf(ChannelTabType.VIDEOS, ChannelTabType.LATEST)
 
         dto.tabs.orEmpty().forEach { tab ->
             val dataToken = tab.data?.takeIf { it.isNotBlank() } ?: return@forEach

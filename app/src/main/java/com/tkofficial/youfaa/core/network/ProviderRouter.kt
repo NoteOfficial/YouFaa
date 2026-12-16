@@ -42,7 +42,7 @@ class ProviderRouter(
         val pool = if (activeList.isNotEmpty()) activeList else candidates.take(1)
 
         var lastError: AppError = AppError.ProviderUnavailable()
-        val maxAttempts = if (autoFailover) pool.size.coerceAtMost(6) else 1
+        val maxAttempts = if (autoFailover) pool.size.coerceAtMost(10) else 1
 
         for (index in 0 until maxAttempts) {
             val instance = pool[index]
